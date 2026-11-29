@@ -294,7 +294,7 @@ Se guardan en la computadora en `$TMPDIR/claude-remote-uploads/` (permisos 0700;
 
 <p align="center"><img src="docs/screenshots/phone-history.png" width="260" alt="Vista Chat">&nbsp;&nbsp;<img src="docs/screenshots/phone-chat.png" width="260" alt="Vista Chat con una tarjeta de permiso"><br><sub>Vista Chat · Tarjeta de permiso</sub></p>
 
-Cambia la barra de **Terminal** a **Chat** para leer la conversación completa con calma. La elección se recuerda en cada dispositivo y el chat se actualiza en vivo: el servidor avisa los cambios de la transcripción por Server-Sent Events, así los mensajes nuevos aparecen unos 0,2 s después de que Claude los escribe, y los que tú mandas salen al instante.
+Cambia la barra de **Terminal** a **Chat** para leer la conversación completa con calma. La elección se recuerda en cada dispositivo y el chat se actualiza en vivo: el servidor avisa los cambios de la transcripción por Server-Sent Events, así los mensajes nuevos aparecen unos 0,2 s después de que Claude los escribe, y los que tú mandas salen al instante. Mientras esperas, una fila al final muestra qué está haciendo Claude, como la tarjeta de la sesión: su estado (**TRABAJA**, **AGENTE**) con puntos animados, la línea del spinner de la terminal (p. ej. `Testing… · 34s · ↓ 1.2k tokens`), la herramienta que está corriendo y los agentes en segundo plano.
 
 > [!NOTE]
 > Claude Code escribe cada bloque de texto en la transcripción solo cuando el bloque está completo, así que una respuesta larga se ve en vivo en la terminal pero aparece en el chat cuando termina ese bloque.

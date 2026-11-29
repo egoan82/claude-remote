@@ -1158,7 +1158,7 @@ function renderPerm() {
     const n = Number(b.parentElement.dataset.k);
     b.textContent = `\u00a0· ${optShort(opts[n - 1], n)}`;
   }
-  if (s?.state !== 'waiting' || chat.classList.contains('hidden')) return;
+  if (s?.state !== 'waiting' || chat.classList.contains('hidden')) return renderTyping();
   const p = chatPending;
   const base = (f) => String(f).split('/').pop();
   const ttl = p ? `${p.name}(${esc(p.file ? base(p.file) : (p.cmd || '').slice(0, 60))})` : esc(s.prompt?.tool || 'Permiso');
@@ -1169,6 +1169,32 @@ function renderPerm() {
   chat.insertAdjacentHTML('beforeend', `<div class="mi" id="perm"><div class="msg perm"><span class="who">permiso</span><div class="card-perm">
     <div class="perm-ttl"><span class="only-m">PERMISO · </span>${ttl}</div>${diff || q}
     <div class="perm-acts">${btns}</div><div class="perm-hint">Responde con ${opts.map((_, i) => i + 1).join(' · ') || '1 · 2 · 3'} abajo</div></div></div></div>`);
+  renderTyping();
+}
+
+// Indicador de espera al final del chat: desde que envías hasta que Claude contesta, y mientras trabaja o espera
+// a sus agentes. Muestra la línea del spinner de Claude («Testing… · 34s · ↓ 1.2k tokens») si está en pantalla.
+let lastSentAt = 0;
+const SPIN_RE = /^\s*[·✢✳✶✻✽*+]\uFE0F?\s+(\S[^\n]*?…)\s*(?:\(([^)]*)\))?\s*$/;
+function renderTyping() {
+  const chat = $('#history-chat');
+  chat.querySelector('#typing')?.remove();
+  if (chat.classList.contains('hidden')) return;
+  const s = sessionOf(currentPane), st = s?.state;
+  const justSent = sentPending.length || Date.now() - lastSentAt < 4000;
+  if (!(st === 'working' || st === 'agents' || (justSent && !['waiting', 'ended', 'term'].includes(st)))) return;
+  // Lo mismo que la tarjeta de la lista: estado corto con su color y lo que Claude muestra en pantalla.
+  const lines = (s?.preview || []).map((l) => l.trim()).filter(Boolean);
+  const spin = lines.map((l) => l.match(SPIN_RE)).filter(Boolean).pop();
+  const what = spin ? [spin[1], ...(spin[2] || '').split('·').map((x) => x.trim()).filter((x) => x && !/esc to interrupt/i.test(x))].join(' · ')
+    : st === 'agents' ? `esperando ${s.agents > 1 ? `${s.agents} agentes` : 'agente'}…` : st === 'working' ? 'trabajando…' : 'enviado, esperando a Claude…';
+  const tool = lines.filter((l) => /^[●⏺]\s*\w+\(/.test(l)).pop()?.replace(/^[●⏺]\s*/, '');
+  const agents = lines.filter((l) => /^◯\s/.test(l)).slice(0, 3).map((l) => l.replace(/^◯\s*/, '').replace(/\s{2,}/g, ' · '));
+  const extra = [tool, ...agents].filter(Boolean).map((l) => `<div class="tline">${esc(l)}</div>`).join('');
+  const atBottom = chat.scrollHeight - chat.scrollTop - chat.clientHeight < 120;
+  chat.insertAdjacentHTML('beforeend', `<div class="mi" id="typing"><div class="msg claude typing" data-st="${esc(st && st !== 'idle' ? st : 'working')}"><span class="who"><span class="nm">claude</span></span><div class="body">
+    <div class="thead"><i class="sq"></i><b>${esc(SHORT[st] && st !== 'idle' ? SHORT[st] : SHORT.working)}</b><span class="dots" aria-hidden="true"><i></i><i></i><i></i></span><span class="tlabel">${esc(what)}</span></div>${extra}</div></div></div>`);
+  if (atBottom) chat.scrollTop = chat.scrollHeight;
 }
 
 const chatCounts = () => ({
@@ -1288,13 +1314,16 @@ function showSent() {
   const seen = new Set(histMsgs.slice(-30).filter((m) => m.role === 'user').map((m) => norm(m.text)));
   sentPending = sentPending.filter((x) => !seen.has(norm(x.text)) && Date.now() - x.at < 60000);
   const html = sentPending.map((x) => `<div class="mi sent"><div class="msg user"><span class="who"><time>${hhmm(new Date(x.at))}</time><span class="nm">tú</span></span><div class="bubble">${esc(x.text)}</div></div></div>`).join('');
-  if (!html) return;
-  const perm = chat.querySelector('#perm');
-  if (perm) perm.insertAdjacentHTML('beforebegin', html); else chat.insertAdjacentHTML('beforeend', html);
-  chat.scrollTop = chat.scrollHeight;
+  if (html) {
+    const perm = chat.querySelector('#perm');
+    if (perm) perm.insertAdjacentHTML('beforebegin', html); else chat.insertAdjacentHTML('beforeend', html);
+  }
+  renderTyping();
+  if (html) chat.scrollTop = chat.scrollHeight;
 }
 function sentToChat(text) {
   sentPending.push({ text, at: Date.now() });
+  lastSentAt = Date.now();
   showSent();
   sentTimers.forEach(clearTimeout);
   // La transcripción se escribe apenas Claude recibe el Enter (~120 ms después del texto).

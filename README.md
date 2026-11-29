@@ -296,7 +296,7 @@ The file is saved on the computer in `$TMPDIR/claude-remote-uploads/` (mode 0700
 
 <p align="center"><img src="docs/screenshots/phone-history.png" width="260" alt="Chat view">&nbsp;&nbsp;<img src="docs/screenshots/phone-chat.png" width="260" alt="Chat view with a permission card"><br><sub>Chat view · Permission card</sub></p>
 
-Switch the header from **Terminal** to **Chat** for a readable version of the whole conversation. The choice is remembered on each device, and the chat updates live: the server pushes transcript changes over Server-Sent Events, so new messages show up about 0.2 s after Claude writes them, and the messages you send appear at once.
+Switch the header from **Terminal** to **Chat** for a readable version of the whole conversation. The choice is remembered on each device, and the chat updates live: the server pushes transcript changes over Server-Sent Events, so new messages show up about 0.2 s after Claude writes them, and the messages you send appear at once. While you wait, a row at the bottom shows what Claude is doing, like the session card: its state (**TRABAJA** working, **AGENTE** waiting for an agent) with animated dots, the spinner line from the terminal (e.g. `Testing… · 34s · ↓ 1.2k tokens`), the tool it is running and any background agents.
 
 > [!NOTE]
 > Claude Code writes each text block to the transcript only when the block is complete, so a long reply streams in the terminal but shows up in the chat when that block finishes.
