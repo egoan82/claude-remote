@@ -31,13 +31,19 @@ const MIME = { '.js': 'text/javascript', '.css': 'text/css', '.html': 'text/html
 const now = Date.now();
 const SESSIONS = [
   { pane: '%1', session: 'acme-shop', account: 'work', tone: 0, target: 'acme-shop:0.0', project: 'acme-shop', title: 'checkout-redesign', cwd: '/home/dev/projects/acme-shop', state: 'waiting', attached: true, activity: now,
-    preview: ['Do you want to make this edit to CartSummary.tsx?', '❯ 1. Yes', '  2. Yes, allow all edits during this session', '  3. No, and tell Claude what to do differently'] },
+    preview: ['Do you want to make this edit to CartSummary.tsx?', '❯ 1. Yes', '  2. Yes, allow all edits during this session', '  3. No, and tell Claude what to do differently'],
+    status: { model: 'Opus 4.5', branch: 'feat/sticky-cart', ctxPct: 42, limit5h: 18, limit7d: 31, cost: '$1.84' },
+    prompt: { question: 'Do you want to make this edit to CartSummary.tsx?', tool: 'Edit',
+      options: ['Yes', 'Yes, allow all edits during this session (shift+tab)', 'No, and tell Claude what to do differently (esc)'] } },
   { pane: '%2', session: 'blog-engine', account: 'personal', tone: 1, target: 'blog-engine:0.0', project: 'blog-engine', title: '', cwd: '/home/dev/projects/blog-engine', state: 'working', attached: false, activity: now - 1000,
-    preview: ['● Running the test suite after adding pagination…', '✻ Testing… (34s · ↓ 1.2k tokens · esc to interrupt)'] },
+    preview: ['● Running the test suite after adding pagination…', '✻ Testing… (34s · ↓ 1.2k tokens · esc to interrupt)'],
+    status: { model: 'Sonnet 4.5', branch: 'feat/cursor-pagination', ctxPct: 67, limit5h: 54, limit7d: 22, cost: '$0.92', mode: 'accept edits on' } },
   { pane: '%5', session: 'mobile-app', account: 'personal', tone: 1, target: 'mobile-app:0.0', project: 'mobile-app', title: 'offline-sync', cwd: '/home/dev/projects/mobile-app', state: 'agents', agents: 2, attached: true, activity: now - 1500,
-    preview: ['✻ Waiting for 2 background agents to finish', '  ◯ general-purpose  Writing offline sync tests   2m 10s · ↓ 18.4k tokens', '  ◯ Explore  Mapping the storage layer   48s · ↓ 6.1k tokens'] },
+    preview: ['✻ Waiting for 2 background agents to finish', '  ◯ general-purpose  Writing offline sync tests   2m 10s · ↓ 18.4k tokens', '  ◯ Explore  Mapping the storage layer   48s · ↓ 6.1k tokens'],
+    status: { model: 'Sonnet 4.5', branch: 'offline-sync', ctxPct: 23, limit5h: 54, cost: '$0.41' } },
   { pane: '%3', session: 'data-pipeline', account: 'work', tone: 0, target: 'data-pipeline:0.0', project: 'data-pipeline', title: '', cwd: '/home/dev/code/data-pipeline', state: 'idle', attached: true, activity: now - 2000,
-    preview: ['● Done. The nightly job now retries failed batches.', '>', '  ? for shortcuts'] },
+    preview: ['● Done. The nightly job now retries failed batches.', '>', '  ? for shortcuts'],
+    status: { model: 'Opus 4.5', branch: 'main', ctxPct: 12, limit5h: 18, cost: '$0.27' } },
   { pane: '%4', session: 'infra-terraform', account: null, tone: null, target: 'infra-terraform:0.0', project: 'infra-terraform', title: '', cwd: '/home/dev/code/infra-terraform', state: 'term', attached: false, activity: now - 3000,
     preview: ['dev@laptop:~/code/infra-terraform$ terraform plan', 'Plan: 2 to add, 1 to change, 0 to destroy.', 'dev@laptop:~/code/infra-terraform$'] },
 ];
@@ -73,6 +79,27 @@ const HISTORY = [
   { role: 'tools', ts: day(0, 7, 41), tools: [{ name: 'Bash', arg: 'npx playwright screenshot http://localhost:3000/posts /tmp/shots/posts-phone.png', cmd: 'npx playwright screenshot http://localhost:3000/posts /tmp/shots/posts-phone.png' }] },
   { role: 'files', caption: 'The posts page with the new "Load more" button', files: ['/tmp/shots/posts-phone.png', '/tmp/shots/posts-desktop.png'], ts: day(0, 7, 42) },
 ];
+// acme-shop (%1) is waiting on an edit permission: the chat shows the pending diff as a card.
+const CART = '/home/dev/projects/acme-shop/src/components/CartSummary.tsx';
+const ACME_HISTORY = [
+  { role: 'user', text: 'Make the cart summary sticky on mobile and show the item count', ts: day(0, 9, 12) },
+  { role: 'assistant', text: "I'll look at how `CartSummary` is rendered first.", ts: day(0, 9, 12) },
+  { role: 'tools', ts: day(0, 9, 13), tools: [
+    { name: 'Read', arg: CART },
+    { name: 'Grep', arg: 'cart-summary' },
+    { name: 'Bash', arg: 'npm test -- CartSummary', cmd: 'npm test -- CartSummary' },
+  ] },
+  { role: 'assistant', text: 'The summary lives inside the scrolling list, so it scrolls away on small screens. I will:\n\n1. Render it as a `<footer>` with `position: sticky` below 640px\n2. Show `items.length` next to the total\n3. Keep the desktop layout as it is', ts: day(0, 9, 14) },
+];
+const ACME_PENDING = { name: 'Edit', file: CART, diff: [
+  { t: '-', s: '<div className="cart-summary">' },
+  { t: '+', s: '<footer className="cart-summary sticky">' },
+  { t: '+', s: '  <span>{items.length} items</span>' },
+  { t: '-', s: '</div>' },
+  { t: '+', s: '</footer>' },
+] };
+const HISTORIES = { '%1': { messages: ACME_HISTORY, pending: ACME_PENDING } };
+const CONFIG = { CLAUDE_CMDS: 'claude, claude-work', PROJECT_ROOTS: '~/projects:~/code', ALLOWED_LOGINS: 'dev@example.com', LAPTOP_TERMINAL: 'gnome-terminal --', NOTIFY_ON_STOP: '0' };
 // Fake app screenshots that the history "sends" (served by the mocked /api/image).
 const POSTS = ['Shipping cursor pagination', 'Why we moved off OFFSET', 'Indexing created_at the right way', 'A tiny Link header helper', 'Testing paginated APIs'];
 const postsPage = (wide) => `<html><body style="margin:0;font:16px system-ui,sans-serif;background:#f7f5f1;color:#1d1b18">
@@ -85,21 +112,41 @@ const IMAGES = {};
 const E = '\x1b[';
 const TERM = [
   `${E}38;5;209m✻${E}0m ${E}1mWelcome to Claude Code${E}0m`, '',
-  `  ${E}2m/help for help · cwd: /home/dev/projects/acme-shop${E}0m`, '',
-  `${E}2m>${E}0m Make the cart summary sticky on mobile and show the item count`, '',
-  `${E}38;5;209m●${E}0m I'll update CartSummary.tsx to use a sticky footer below 640px.`, '',
+  `  ${E}2m/help for help · cwd: ~/projects/acme-shop${E}0m`, '',
+  `${E}2m>${E}0m Make the cart summary sticky on mobile`, '',
+  `${E}38;5;209m●${E}0m I'll make CartSummary.tsx a sticky footer.`, '',
   `${E}38;5;209m●${E}0m ${E}1mUpdate${E}0m(src/components/CartSummary.tsx)`,
   `  ⎿  Updated with ${E}32m12 additions${E}0m and ${E}31m3 removals${E}0m`,
   `     ${E}32m+  <footer className="cart-summary sticky">${E}0m`,
   `     ${E}32m+    <span>{items.length} items</span>${E}0m`, '',
   `${E}38;5;209m●${E}0m ${E}1mBash${E}0m(npm test -- CartSummary)`,
-  `  ⎿  ${E}32mPASS${E}0m src/components/CartSummary.test.tsx (6 tests)`, '',
-  `${E}38;5;209m●${E}0m Done. The summary now sticks to the bottom on small screens.`, '',
-  `${E}2m╭──────────────────────────────────────╮${E}0m`,
-  `${E}2m│${E}0m > ${E}2m                                    │${E}0m`,
-  `${E}2m╰──────────────────────────────────────╯${E}0m`,
-  `  ${E}2m? for shortcuts${E}0m`,
+  `  ⎿  ${E}32mPASS${E}0m CartSummary.test.tsx (6 tests)`, '',
+  `${E}38;5;209m●${E}0m Now the sticky footer:`, '',
+  `${E}1m Edit file${E}0m src/components/CartSummary.tsx`,
+  `  ${E}31m12 -  <div className="cart-summary">${E}0m`,
+  `  ${E}32m12 +  <footer className="cart-summary sticky">${E}0m`,
+  `  ${E}32m13 +    <span>{items.length} items</span>${E}0m`, '',
+  ` Do you want to make this edit to CartSummary.tsx?`,
+  ` ${E}36m❯ 1. Yes${E}0m`,
+  `   2. Yes, allow all edits during this session (shift+tab)`,
+  `   3. No, and tell Claude what to do differently (esc)`,
 ].join('\r\n');
+const box = (lines) => [`${E}2m╭────────────────────────────────────╮${E}0m`, `${E}2m│${E}0m > ${E}2m                                 │${E}0m`, `${E}2m╰────────────────────────────────────╯${E}0m`, `  ${E}2m${lines}${E}0m`];
+const TERMS = {
+  '%1': TERM,
+  '%2': [`${E}2m>${E}0m Add cursor pagination to GET /api/posts`, '',
+    `${E}38;5;209m●${E}0m ${E}1mUpdate${E}0m(src/routes/posts.ts)`, `  ⎿  Updated with ${E}32m18 additions${E}0m and ${E}31m4 removals${E}0m`, '',
+    `${E}38;5;209m●${E}0m Running the test suite after adding pagination…`, '',
+    `${E}38;5;209m✻${E}0m Testing… ${E}2m(34s · ↓ 1.2k tokens · esc to interrupt)${E}0m`, '', ...box('⏵⏵ accept edits on')].join('\r\n'),
+  '%5': [`${E}2m>${E}0m Write tests for the offline sync queue`, '',
+    `${E}38;5;209m●${E}0m Launching 2 agents in parallel.`, '',
+    `${E}38;5;209m✻${E}0m Waiting for 2 background agents to finish`,
+    `  ${E}2m◯${E}0m general-purpose  Writing offline sync tests`, `  ${E}2m◯${E}0m Explore  Mapping the storage layer`, '', ...box('? for shortcuts')].join('\r\n'),
+  '%3': [`${E}2m>${E}0m Retry failed batches in the nightly job`, '',
+    `${E}38;5;209m●${E}0m ${E}1mBash${E}0m(pytest tests/test_nightly.py)`, `  ⎿  ${E}32m14 passed${E}0m in 3.2s`, '',
+    `${E}38;5;209m●${E}0m Done. The nightly job now retries failed batches.`, '', ...box('? for shortcuts')].join('\r\n'),
+  '%4': [`${E}32mdev@laptop${E}0m:${E}34m~/code/infra-terraform${E}0m$ terraform plan`, 'Plan: 2 to add, 1 to change, 0 to destroy.', `${E}32mdev@laptop${E}0m:${E}34m~/code/infra-terraform${E}0m$ `].join('\r\n'),
+};
 // What is left on screen after /exit: Claude's exit summary and the shell prompt.
 const RESUME_ID = '5f3c9a1e-7b2d-4e8a-9c61-2d0b8f4a7e13';
 const TERM_ENDED = [
@@ -111,13 +158,17 @@ const TERM_ENDED = [
 ].join('\r\n');
 
 // ---------------- mocked server ----------------
-async function setup(page, { sessions = SESSIONS, term = TERM } = {}) {
+async function setup(page, { sessions = SESSIONS, term } = {}) {
   await page.route(`${ORIGIN}/**`, async (route) => {
     const u = new URL(route.request().url());
     const p = u.pathname;
     const json = (body, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
     if (p === '/api/sessions') return json(sessions);
-    if (/\/history$/.test(p)) return json({ messages: HISTORY });
+    const hist = p.match(/^\/api\/panes\/([^/]+)\/history$/);
+    if (hist) return json(HISTORIES[decodeURIComponent(hist[1])] || { messages: HISTORY, pending: null });
+    if (/\/watch$/.test(p)) return route.fulfill({ status: 204, body: '' }); // SSE: no live updates in the demo
+    if (p === '/api/config') return json(CONFIG);
+    if (p === '/api/push/prefs') return json({ subscribed: true, stop: false });
     if (/\/relaunch$/.test(p)) return json({ cmd: 'claude', resume: RESUME_ID });
     if (p === '/api/projects') return json(PROJECTS);
     if (p === '/api/dirs') {
@@ -134,7 +185,11 @@ async function setup(page, { sessions = SESSIONS, term = TERM } = {}) {
     if (!fs.existsSync(file)) return route.fulfill({ status: 404, body: '' });
     return route.fulfill({ status: 200, contentType: MIME[path.extname(file)] || 'application/octet-stream', body: fs.readFileSync(file) });
   });
-  await page.routeWebSocket(/\/ws\?/, (ws) => { setTimeout(() => ws.send(term), 300); ws.onMessage(() => {}); });
+  await page.routeWebSocket(/\/ws\?/, (ws) => {
+    const pane = new URL(ws.url()).searchParams.get('pane');
+    setTimeout(() => ws.send(term || TERMS[pane] || TERM), 300);
+    ws.onMessage(() => {});
+  });
 }
 
 const browser = await chromium.launch();
@@ -145,52 +200,67 @@ for (const [file, wide] of [['/tmp/shots/posts-phone.png', false], ['/tmp/shots/
   IMAGES[file] = await page.screenshot();
   await ctx.close();
 }
+const FONTS = ['400 16px "IBM Plex Sans"', '500 16px "IBM Plex Sans"', '600 16px "IBM Plex Sans"', '700 16px "IBM Plex Sans"', '400 16px "IBM Plex Mono"', '500 16px "IBM Plex Mono"', '600 16px "IBM Plex Mono"'];
 const shot = async (name, { phone = true, sessions, term, act } = {}) => {
   const ctx = await browser.newContext(phone
-    ? { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, serviceWorkers: 'block', locale: 'es' }
-    : { viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1, serviceWorkers: 'block', locale: 'es' });
+    ? { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, serviceWorkers: 'block', locale: 'es', colorScheme: 'dark' }
+    : { viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1, serviceWorkers: 'block', locale: 'es', colorScheme: 'dark' });
+  // Dark theme, terminal view, no remembered tabs: every shot starts from the same state.
+  await ctx.addInitScript(() => {
+    if (sessionStorage.getItem('demo-init')) return;
+    sessionStorage.setItem('demo-init', '1');
+    Object.entries({ theme: 'dark', darkTerm: '1', sessionView: 'term', openTabs: '[]', listFilter: 'all', splitLayout: 'grid', hideTools: '0' }).forEach(([k, v]) => localStorage.setItem(k, v));
+  });
   const page = await ctx.newPage();
   await setup(page, { sessions, term });
   await page.goto(`${ORIGIN}/`);
   await page.waitForSelector('#sessions li');
-  await page.evaluate(() => document.fonts.ready);
+  // IBM Plex comes from Google Fonts: load every weight before xterm measures its cells.
+  await page.evaluate((f) => Promise.all(f.map((x) => document.fonts.load(x))).then(() => document.fonts.ready), FONTS);
   if (act) await act(page);
+  if (!phone) await page.mouse.move(1279, 799); // no hover leftovers on the sidebar cards
   await page.waitForTimeout(500);
+  await page.evaluate(() => document.fonts.ready);
   await page.screenshot({ path: path.join(OUT, `${name}.png`) });
   await ctx.close();
 };
-const openTerm = async (page) => { await page.click('.card[data-pane="%1"]'); await page.waitForTimeout(900); };
-const openHistory = async (page, { scroll = 'bottom', expand = false } = {}) => {
-  await openTerm(page);
-  await page.click('#btn-history');
-  await page.waitForSelector('#history-chat .msg');
+const openTerm = async (page, pane = '%1') => { await page.click(`#sessions .card[data-pane="${pane}"]`); await page.waitForSelector('#term-view:not(.hidden) .xterm'); await page.waitForTimeout(900); };
+// Chat view (sibling of the terminal inside #term-view), switched with the Terminal | Chat segment.
+const openChat = async (page, { pane = '%1', scroll = 'bottom', expand = false } = {}) => {
+  await openTerm(page, pane);
+  await page.click('#view-seg [data-view="chat"]');
+  await page.waitForSelector('#history-chat:not(.hidden) .msg');
+  if (pane === '%1') await page.waitForSelector('#perm');
   if (expand) await page.evaluate(() => document.querySelectorAll('#history-chat details.msg.tools').forEach((d) => { if (d.querySelector('.cmd')) d.open = true; }));
+  await page.waitForTimeout(300);
   await page.evaluate((s) => { const c = document.querySelector('#history-chat'); c.scrollTop = s === 'top' ? 0 : c.scrollHeight; }, scroll);
 };
 
 await shot('phone-list');
 await shot('phone-empty', { sessions: [] });
 await shot('phone-new-session', { act: async (p) => { await p.click('#btn-new'); await p.waitForSelector('#project-list li'); await p.fill('#new-search', 'shop'); await p.dispatchEvent('#new-search', 'input'); await p.click('#project-list li[data-dir]'); } });
-await shot('phone-new-folder', { act: async (p) => { await p.click('#btn-new'); await p.waitForSelector('#project-list li'); await p.click('#pick-mode [data-mode=dirs]'); await p.click('#project-list li[data-dir="/home/dev/projects"]'); await p.waitForSelector('#project-list li[data-dir$="/prototypes"]'); await p.mouse.move(0, 0); } });
-await shot('phone-terminal', { act: openTerm });
-await shot('phone-history', { act: (p) => openHistory(p, { scroll: 'top' }) });
+await shot('phone-new-folder', { act: async (p) => { await p.click('#btn-new'); await p.waitForSelector('#project-list li'); await p.click('#pick-mode [data-mode=dirs]'); await p.click('#project-list li[data-dir="/home/dev/projects"]'); await p.waitForSelector('#project-list li[data-dir$="/prototypes"]'); await p.mouse.move(0, 0); await p.evaluate(() => document.querySelectorAll('#new, #new *').forEach((el) => { el.scrollTop = 0; })); } });
+await shot('phone-terminal', { act: (p) => openTerm(p) });
+await shot('phone-history', { act: (p) => openChat(p, { pane: '%2', scroll: 'top' }) });
+await shot('phone-chat', { act: (p) => openChat(p) });
 await shot('phone-snippets', { act: async (p) => { await openTerm(p); await p.click('#btn-snippets'); await p.waitForSelector('#snippet-list li[data-id]'); } });
-await shot('phone-help', { act: async (p) => { await openTerm(p); await p.click('#btn-help'); await p.waitForSelector('#help-body li'); } });
-const ENDED = SESSIONS.map((s) => (s.pane === '%3' ? { ...s, state: 'ended', preview: ['Resume this session with:', `claude --resume ${RESUME_ID}`, 'dev@laptop:~/code/data-pipeline$'] } : s));
-await shot('phone-viewer', { act: async (p) => { await openHistory(p); await p.waitForTimeout(400); await p.click('#history-chat .thumb'); await p.waitForFunction(() => document.querySelector('#viewer-img').naturalWidth > 0); } });
+await shot('phone-settings', { act: async (p) => { await p.click('#btn-settings-m'); await p.waitForSelector('#set-config .kv'); } });
+await shot('phone-help', { act: async (p) => { await p.click('#btn-settings-m'); await p.click('#btn-help'); await p.waitForSelector('#help-body li'); } });
+const ENDED = SESSIONS.map((s) => (s.pane === '%3' ? { ...s, state: 'ended', status: undefined, preview: ['Resume this session with:', `claude --resume ${RESUME_ID}`, 'dev@laptop:~/code/data-pipeline$'] } : s));
+await shot('phone-viewer', { act: async (p) => { await openChat(p, { pane: '%2' }); await p.waitForTimeout(400); await p.click('#history-chat .thumb'); await p.waitForFunction(() => document.querySelector('#viewer-img').naturalWidth > 0); } });
 await shot('phone-ended', { sessions: ENDED, term: TERM_ENDED, act: async (p) => { await p.click('.card[data-pane="%3"]'); await p.waitForSelector('#relaunch:not(.hidden)'); await p.waitForTimeout(600); } });
+await shot('phone-switcher', { act: async (p) => { await openTerm(p, '%2'); await p.click('#btn-switch'); await p.waitForSelector('#switch-list li'); } });
 await shot('desktop-list', { phone: false });
-await shot('desktop-terminal', { phone: false, act: openTerm });
-await shot('desktop-split', { phone: false, act: async (p) => { await openTerm(p); for (const pane of ['%2', '%5', '%3']) await p.click(`#sessions .card[data-pane="${pane}"] .split-btn`); await p.waitForTimeout(900); } });
-await shot('phone-switcher', { act: async (p) => { await p.click('.card[data-pane="%2"]'); await p.waitForTimeout(600); await p.click('#btn-switch'); } });
-await shot('desktop-history', { phone: false, act: (p) => openHistory(p, { expand: true }) });
+await shot('desktop-terminal', { phone: false, act: (p) => openTerm(p) });
+await shot('desktop-split', { phone: false, act: async (p) => { for (const pane of ['%2', '%5', '%3', '%1']) await openTerm(p, pane); await p.click('#btn-split'); await p.waitForFunction(() => document.querySelectorAll('#tiles .xterm').length >= 4); await p.waitForTimeout(1200); } });
+await shot('desktop-history', { phone: false, act: (p) => openChat(p, { expand: true }) });
 
-// Hero: three phone shots on a graphite background.
+// Hero: list, terminal and chat (with the permission card) on a dark background.
 const b64 = (n) => fs.readFileSync(path.join(OUT, `${n}.png`)).toString('base64');
 const ctx = await browser.newContext({ viewport: { width: 1400, height: 760 } });
 const page = await ctx.newPage();
-await page.setContent(`<html><body style="margin:0;width:1400px;height:760px;background:radial-gradient(ellipse at 50% 110%,#3a1c10 0%,#0d0d0d 55%);display:flex;align-items:center;justify-content:center;gap:44px">
-${['phone-list', 'phone-terminal', 'phone-history'].map((n, i) => `<div style="width:300px;height:650px;border-radius:38px;padding:8px;background:#1d1d1d;box-shadow:0 30px 60px rgba(0,0,0,.6),0 0 0 2px #2a2a2a;${i === 1 ? 'transform:translateY(-26px)' : ''}"><img src="data:image/png;base64,${b64(n)}" style="width:100%;height:100%;object-fit:cover;object-position:top;border-radius:30px"></div>`).join('')}
+await page.setContent(`<html><body style="margin:0;width:1400px;height:760px;background:radial-gradient(ellipse at 50% 110%,#0f3a33 0%,#0c0f13 58%);display:flex;align-items:center;justify-content:center;gap:44px">
+${['phone-list', 'phone-terminal', 'phone-chat'].map((n, i) => `<div style="width:300px;height:650px;border-radius:38px;padding:8px;background:#12161b;box-shadow:0 30px 60px rgba(0,0,0,.6),0 0 0 2px #242b33;${i === 1 ? 'transform:translateY(-26px)' : ''}"><img src="data:image/png;base64,${b64(n)}" style="width:100%;height:100%;object-fit:cover;object-position:top;border-radius:30px"></div>`).join('')}
 </body></html>`);
 await page.waitForTimeout(300);
 await page.screenshot({ path: path.join(OUT, 'hero.png') });

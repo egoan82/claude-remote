@@ -14,7 +14,7 @@ Desde cualquier lugar puedes responder, aprobar, interrumpir y crear sesiones, e
 
 [English](README.md) · **Español**
 
-<img src="docs/screenshots/hero.png" alt="claude-remote en un celular: lista de sesiones, terminal en vivo e historial tipo chat" width="100%">
+<img src="docs/screenshots/hero.png" alt="claude-remote en un celular y una computadora: lista de sesiones con estado, terminal en vivo, vista Chat con una tarjeta de permiso, temas claro y oscuro" width="100%">
 
 </div>
 
@@ -55,25 +55,33 @@ El servidor es un solo proceso de Node.js (sin frameworks ni paso de compilació
 
 | | |
 |---|---|
-| 🗂️ **Lista de sesiones con estado en vivo** | Encuentra cada panel de tmux en cuyo árbol de procesos corre `claude` y lo muestra como tarjeta. El estado es **Espera respuesta** (ámbar y pulsando), **Trabajando** (naranja, girando), **Esperando agente** (Claude terminó su turno pero un agente sigue corriendo en segundo plano, morado) o **Libre** (verde), junto a las últimas líneas de la pantalla. Las que esperan respuesta salen primero y el título de la pestaña dice cuántas hay. Se actualiza cada 3 s; jala hacia abajo para recargar al instante. |
-| 🖥️ **Terminal en vivo** | Abre la sesión real de tmux en [xterm.js](https://xtermjs.org) por WebSocket. Es la misma sesión que ves en la computadora, no una copia. |
-| ⌨️ **Teclas especiales + Detener** | Un teclado de dos filas con etiquetas de texto: `1` `2` `3` para responder menús, `Esc`, `Tab`, `⇧Tab` para cambiar de modo, `←` `↑` `↓` `→`, `Enter`, tamaño de letra `A−`/`A+` y un botón rojo **Detener** que manda **Ctrl+C**. |
+| 🗂️ **Lista de sesiones con estado en vivo** | Encuentra cada panel de tmux en cuyo árbol de procesos corre `claude` y lo muestra como una fila compacta: un cuadrito de estado con una etiqueta corta (**ESPERA** te espera, **TRABAJA** trabajando, **AGENTE** espera a un agente en segundo plano, **LIBRE** libre, **FIN** Claude terminó), chips con el destino de tmux y la cuenta, hace cuánto tuvo actividad y una línea de la conversación. Se filtra por **Todas · Atención · Activas · Libres**. En el celular las que esperan respuesta salen primero, y el título de la pestaña dice cuántas hay. Se actualiza cada 3 s. |
+| 🖥️ **Terminal \| Chat** | Cada sesión tiene dos vistas hermanas. **Terminal** abre la sesión real de tmux en [xterm.js](https://xtermjs.org) por WebSocket (la misma que ves en la computadora, no una copia). **Chat** muestra la misma conversación como un chat legible que se actualiza en vivo. La elección se recuerda en cada dispositivo. |
+| 🛂 **Tarjeta de permiso** | Cuando Claude pide permiso, el chat muestra una tarjeta con la herramienta (p. ej. `Edit(nuxt.config.ts)`), el diff si es una edición o el comando a ejecutar, y los botones **1 · Sí**, **2 · Sí, toda la sesión**, **3 · No, explicar**, que mandan la misma tecla que `1`/`2`/`3`. Las opciones se leen del aviso real en pantalla. |
+| 📊 **Barra de estado** | Modelo, rama de git, % de contexto con una barrita, límites de uso de 5h/7d, costo y modo, que el servidor saca de la statusline de Claude Code en pantalla (los campos que no aparecen se ocultan). En la computadora también muestra el estado de la conexión y el host. |
+| ⌨️ **Teclas especiales + Parar** | Un teclado compacto de 6 columnas: `1` `2` `3` para responder menús, `Esc`, `Tab`, `⇧Tab` para cambiar de modo, `←` `↑` `↓` `→` y una tecla roja sólida **Parar** que manda **Ctrl+C** solo si la **mantienes presionada**, para no tocarla por accidente. |
 | ✍️ **Caja de prompt** | Para escribir prompts largos con comodidad. El texto de varias líneas se manda como "pegado" (bracketed paste) para que los saltos de línea no lo envíen antes de tiempo. Con teclado físico, **Enter** envía y **Mayús+Enter** hace un salto de línea. |
 | 📎 **Adjuntar imágenes** | Elige una foto o captura, o pégala con Ctrl+V en la computadora. Se achica a 2000 px como máximo en el celular, se sube a tu computadora y su ruta se pega en Claude, que la adjunta como `[Image #N]`. |
-| 💬 **Historial tipo chat** | Lee la transcripción de Claude Code (`.jsonl`) y la muestra como chat: tus mensajes, las respuestas de Claude con Markdown y bloques de código, y las herramientas agrupadas en filas plegables. Los comandos largos se parten en `&&`, `||` y `|` para leerlos fácil, y cada comando o bloque de código tiene un botón para copiarlo. Si no encuentra la transcripción, muestra el scrollback de tmux. |
-| 🖼️ **Visor de imágenes** | Las rutas de imágenes (png, jpg, gif, webp) que aparecen en la terminal o el historial se pueden tocar y se abren a pantalla completa; un toque alterna entre ajustada y tamaño real, y hay botón para descargar. Los archivos que Claude manda con `SendUserFile` salen en el historial como miniaturas. El servidor solo entrega imágenes y resuelve los enlaces simbólicos antes de mirar la extensión. |
-| 🔔 **Avisos push** | Con los hooks opcionales de Claude Code, el celular recibe un aviso cuando Claude necesita permiso o tu atención. Al tocarlo se abre esa sesión. |
-| ➕ **Sesión nueva con buscador de proyectos** | Arranca Claude en cualquiera de tus repos: busca por nombre o carpeta (sin importar tildes ni mayúsculas, los recientes primero) o escribe una ruta, y marca como favoritas las carpetas que usas a diario. Elige el comando o alias (o una terminal sola, sin Claude) y, si quieres, un nombre para la sesión. |
+| 💬 **Vista Chat en vivo** | Lee la transcripción de Claude Code (`.jsonl`) y la muestra como chat: tus mensajes, las respuestas de Claude con Markdown y bloques de código, y las herramientas agrupadas en filas plegables. Los comandos largos se parten en `&&`, `||` y `|` para leerlos fácil, y cada comando o bloque de código tiene un botón para copiarlo. El servidor avisa los cambios de la transcripción por Server-Sent Events, así los mensajes nuevos aparecen unos 0,2 s después de que Claude los escribe, y los que tú mandas salen al instante. Si no encuentra la transcripción, muestra el scrollback de tmux. |
+| 🖼️ **Visor de imágenes** | Las rutas de imágenes (png, jpg, gif, webp) que aparecen en la terminal o el chat se pueden tocar y se abren a pantalla completa; un toque alterna entre ajustada y tamaño real, y hay botón para descargar. Los archivos que Claude manda con `SendUserFile` salen en el chat como miniaturas. El servidor solo entrega imágenes y resuelve los enlaces simbólicos antes de mirar la extensión. |
+| 🔔 **Avisos push** | Con los hooks opcionales de Claude Code, el celular recibe un aviso cuando Claude necesita permiso o tu atención y, si lo activas en ese dispositivo, cuando Claude termina su turno. Al tocarlo se abre esa sesión. |
+| ➕ **Sesión nueva con buscador de proyectos** | Un asistente de 3 pasos (proyecto, comando, nombre) para arrancar Claude en cualquiera de tus repos: busca por nombre o carpeta (sin importar tildes ni mayúsculas, los recientes primero) o escribe una ruta, y marca como favoritas las carpetas que usas a diario. Elige el comando o alias (o una terminal sola, sin Claude) y, si quieres, un nombre para la sesión. |
 | 🔖 **Comandos guardados** | Guarda comandos o prompts frecuentes en tu computadora e insértalos en la caja de texto, o envíalos con un toque, desde cualquier dispositivo. |
 | 🏷️ **Títulos de `/rename`** | Si le pusiste nombre a la conversación con `/rename` de Claude Code, se muestra ese nombre en vez del de la carpeta. |
-| 🪟 **Barra lateral y vista dividida en escritorio** | En la computadora la lista de sesiones queda en una barra lateral junto a la terminal, y puedes ver hasta 4 sesiones lado a lado u ocultar la barra para que las terminales usen todo el ancho. En el celular, toca el título de la terminal para saltar a otra sesión. |
-| 📱 **PWA instalable** | Agrégala a la pantalla de inicio y se abre a pantalla completa como una app nativa. Pensada primero para el celular, con soporte de safe areas, botones grandes y un tema grafito oscuro con acentos naranjas. También funciona bien en escritorio. |
+| 🪟 **Escritorio tipo IDE y vista dividida** | En la computadora tienes un espacio de trabajo tipo IDE: un riel de íconos, un panel de sesiones, una pestaña por sesión abierta y una barra de teclas. Divide las pestañas abiertas lado a lado (hasta 4) en cuadrícula, columnas o filas, u oculta el panel de sesiones para que las terminales usen todo el ancho. En el celular, toca el título de la terminal para saltar a otra sesión. |
+| ⚙️ **Ajustes** | Tema, tamaño de letra de la terminal, avisos push, opciones del teclado y la vibración, la ayuda de teclas y una vista de solo lectura de la configuración del servidor (sin secretos), todo en una pantalla. |
+| 📱 **PWA instalable** | Agrégala a la pantalla de inicio y se abre a pantalla completa como una app nativa. Pensada primero para el celular, con soporte de safe areas y botones grandes. El estilo "Consola" es compacto y tipo IDE: IBM Plex Sans/Mono, esquinas rectas, cuadritos de estado y un acento verde azulado (teal), en **tema claro y oscuro** (auto sigue al sistema). También funciona bien en escritorio. |
 
 <table>
 <tr>
 <td align="center"><img src="docs/screenshots/phone-list.png" width="240" alt="Lista de sesiones"><br><sub>Lista de sesiones</sub></td>
 <td align="center"><img src="docs/screenshots/phone-terminal.png" width="240" alt="Terminal"><br><sub>Terminal en vivo + teclas</sub></td>
-<td align="center"><img src="docs/screenshots/phone-history.png" width="240" alt="Historial"><br><sub>Historial tipo chat</sub></td>
+<td align="center"><img src="docs/screenshots/phone-history.png" width="240" alt="Chat"><br><sub>Vista Chat</sub></td>
+</tr>
+<tr>
+<td align="center"><img src="docs/screenshots/phone-chat.png" width="240" alt="Chat con una tarjeta de permiso"><br><sub>Tarjeta de permiso en el chat</sub></td>
+<td align="center"><img src="docs/screenshots/phone-new-session.png" width="240" alt="Sesión nueva"><br><sub>Sesión nueva</sub></td>
+<td align="center"><img src="docs/screenshots/phone-settings.png" width="240" alt="Ajustes"><br><sub>Ajustes</sub></td>
 </tr>
 </table>
 
@@ -102,10 +110,10 @@ Celular (PWA) ──HTTPS por Tailscale──▶ tailscale serve ──▶ claud
 </details>
 
 - **Detección**: `tmux list-panes -a` y, por cada panel, recorre el árbol de procesos en `/proc` buscando un proceso llamado `claude`.
-- **Estado**: se deduce de lo que hay en pantalla. Un aviso de permiso o de elegir opción es *Espera respuesta*, "esc to interrupt" es *Trabajando*, "Waiting for N background agent" es *Esperando agente* y cualquier otra cosa es *Libre*.
+- **Estado**: se deduce de lo que hay en pantalla. Un aviso de permiso o de elegir opción es *Espera*, "esc to interrupt" es *Trabaja*, "Waiting for N background agent" es *Agente* y cualquier otra cosa es *Libre*. Los datos de la barra de estado (modelo, rama, contexto, límites, costo, modo) salen de la statusline de Claude Code en pantalla, y la tarjeta de permiso del aviso en pantalla.
 - **Terminal**: `node-pty` ejecuta `tmux attach-session -t <panel>` y lo transmite a xterm.js. Cerrar la página solo se desconecta; nunca cierra la sesión.
-- **Historial**: encuentra la transcripción de la sesión con `/proc/<pid>/environ` (`CLAUDE_CONFIG_DIR`) y `<config>/sessions/<pid>.json`, y lee los últimos 8 MB del `.jsonl`.
-- **Avisos**: los hooks `Notification` y `Stop` de Claude Code llaman con `curl` al servidor local, que manda un Web Push (VAPID) a tus dispositivos suscritos. No avisa de una sesión que estás viendo en ese momento en la app.
+- **Chat**: encuentra la transcripción de la sesión con `/proc/<pid>/environ` (`CLAUDE_CONFIG_DIR`) y `<config>/sessions/<pid>.json`, y lee los últimos 8 MB del `.jsonl`. Mientras el chat está abierto, `GET /api/panes/:pane/watch` (Server-Sent Events) le avisa a la página cada vez que cambia la transcripción. Claude escribe cada bloque de texto en la transcripción cuando el bloque está completo, así que una respuesta larga se ve en vivo en la terminal pero aparece en el chat cuando termina ese bloque.
+- **Avisos**: los hooks `Notification` y `Stop` de Claude Code llaman con `curl` al servidor local, que manda un Web Push (VAPID) a tus dispositivos suscritos. No avisa de una sesión que estás viendo en ese momento en la app. Los avisos de "terminó" (`Stop`) van a todos los dispositivos con `NOTIFY_ON_STOP=1`; si no, solo a los que activaron *Avisar al terminar* (se guarda por suscripción con `POST /api/push/prefs`).
 
 ## Requisitos
 
@@ -201,14 +209,14 @@ Agrega un hook `Notification` y uno `Stop` que ejecutan `hooks/notify.sh`. El sc
 siempre sale con 0, así que si el servidor está apagado no pasa nada.
 
 - Recibes aviso cuando Claude **necesita permiso** o **tu atención**.
-- Los avisos de "terminó y espera tu siguiente mensaje" vienen **apagados**, porque son demasiado frecuentes. Actívalos con `NOTIFY_ON_STOP=1`.
+- Los avisos de "terminó y espera tu siguiente mensaje" vienen **apagados**, porque son demasiado frecuentes. Actívalos por dispositivo en **Ajustes → Avisar al terminar**, o para todos los dispositivos con `NOTIFY_ON_STOP=1`.
 - Si el servidor no está en el puerto 7681, define `CLAUDE_REMOTE_PORT` en el entorno donde corre Claude.
 
 ### 6. Instalar en el celular
 
 1. Abre Tailscale en el celular y luego `https://<computadora>.<tailnet>.ts.net` en el navegador.
 2. **Android/Chrome**: menú ⋮ → *Agregar a la pantalla principal*. **iPhone/Safari**: Compartir → *Agregar a inicio*.
-3. Ábrela desde la pantalla de inicio y toca la 🔔 para activar los avisos. Te llegará uno de prueba.
+3. Ábrela desde la pantalla de inicio, entra a **Ajustes** y activa **Avisos push**. Te llegará uno de prueba.
 
 Hace falta HTTPS para instalar la PWA y para recibir avisos; por eso pasa por `tailscale serve`.
 
@@ -218,53 +226,57 @@ Hace falta HTTPS para instalar la PWA y para recibir avisos; por eso pasa por `t
 
 <p align="center"><img src="docs/screenshots/phone-list.png" width="260" alt="Lista de sesiones"></p>
 
-Cada sesión de Claude Code que corre en tmux aparece como una tarjeta:
+Cada sesión de Claude Code que corre en tmux aparece como una fila:
 
 - **Nombre**: el título de `/rename` o el nombre de la carpeta.
-- **Estado**:
-  - 🟠 **Espera respuesta**: Claude te está esperando (un permiso o una elección). Brilla en ámbar y sale primero.
-  - 🔶 **Trabajando**: Claude está trabajando.
-  - 🟣 **Esperando agente**: Claude terminó su turno y espera a que acabe un agente en segundo plano (si son varios, la insignia dice cuántos, p. ej. *Esperando 3 agentes*).
-  - 🟢 **Libre**: lista para otro prompt.
-- **Línea de datos**: el destino de tmux (`sesión:ventana.panel`), la cuenta de Claude (según `CLAUDE_CONFIG_DIR`, p. ej. `~/.claude-work` → `work`, o el comando con que se lanzó si Claude ya salió; cada comando de `CLAUDE_CMDS` tiene su color), la carpeta y un ícono de monitor 🖥️ si la sesión también está abierta en otra terminal.
-- **Vista previa**: las últimas líneas de la pantalla.
-- **Sin terminal**: si ninguna terminal tiene abierta la sesión (por ejemplo, cerraste la pestaña sin salir de Claude), sigue corriendo en segundo plano y no es un error: la barra izquierda sigue mostrando el estado de Claude, la línea de datos dice *en segundo plano* (monitor tachado) y la tarjeta suma dos botones: **Abrir en la laptop** abre una ventana de terminal en la laptop unida a la sesión (`LAPTOP_TERMINAL`), y **Cerrar** la cierra tras confirmar. La conversación queda guardada y la retomas con `ct -- --resume`.
-- **Claude terminó**: si Claude ya salió y solo queda el shell, la tarjeta lo indica y solo ofrece **Cerrar** para quitarla. Si ese shell sigue abierto en una terminal de la laptop (lo que deja `ct`), al cerrarlo también se cierra esa terminal. Nunca aparecen shells con un proceso corriendo, ni shells de tmux abiertos a mano en una terminal.
-- **Terminal**: una terminal sola abierta desde **Nueva** (sin Claude). Ofrece **Abrir en la laptop** (si ninguna terminal la tiene abierta) y **Cerrar**; al cerrarla se corta lo que esté corriendo en ella.
+- **Cuadrito de estado + etiqueta**:
+  - **ESPERA** (ámbar): Claude te está esperando (un permiso o una elección). En el celular estas filas salen primero.
+  - **TRABAJA**: Claude está trabajando.
+  - **AGENTE**: Claude terminó su turno y espera a que acabe un agente en segundo plano (si son varios, la etiqueta dice cuántos, p. ej. *3 agentes*).
+  - **LIBRE**: lista para otro prompt.
+  - **FIN**: Claude ya salió.
+- **Chips**: el destino de tmux (`sesión:ventana.panel`) y la cuenta de Claude (según `CLAUDE_CONFIG_DIR`, p. ej. `~/.claude-work` → `work`, o el comando con que se lanzó si Claude ya salió; `shell` para una terminal sola), y luego hace cuánto tuvo actividad y *abierta en la laptop* si una terminal de la computadora la tiene abierta.
+- **Vista previa**: una línea de la conversación.
+- **Filtros**: pestañas con contadores en el celular, **Todas · Atención · Activas · Libres** (Atención = esperan respuesta; Activas = trabajando o esperando agentes); un selector **Todas / Atención / Activas** en la computadora. Se recuerda la elección.
+- **Claude terminó**: si Claude ya salió y solo queda el shell, la fila lo indica y solo ofrece **Cerrar** para quitarla. Si ese shell sigue abierto en una terminal de la laptop (lo que deja `ct`), al cerrarlo también se cierra esa terminal. Nunca aparecen shells con un proceso corriendo, ni shells de tmux abiertos a mano en una terminal.
+- **Terminal**: una terminal sola abierta desde **Nueva** (sin Claude). Ofrece **Abrir en la laptop** (si ninguna terminal la tiene abierta; usa `LAPTOP_TERMINAL`) y **Cerrar**; al cerrarla se corta lo que esté corriendo en ella.
 
-Toca una tarjeta para abrirla. La lista se actualiza cada 3 segundos mientras está a la vista; **jala hacia abajo** para recargar al instante.
+Una sesión de Claude sin terminal abierta (por ejemplo, cerraste la pestaña sin salir de Claude) sigue corriendo en segundo plano y no es un error. Su fila ofrece **Abrir en la laptop** y **Cerrar**; la conversación queda guardada, así que también puedes retomarla después con `ct -- --resume`.
+
+Toca una fila para abrirla. La lista se actualiza cada 3 segundos mientras está a la vista; desliza hacia abajo para recargarla al instante.
 Sin sesiones aparece un mensaje que explica cómo crear una. Si no hay conexión con el servidor, lo indica un aviso rojo.
 
 ### Sesión nueva ("Nueva")
 
-<p align="center"><img src="docs/screenshots/phone-new-session.png" width="240" alt="Diálogo de sesión nueva">&nbsp;&nbsp;<img src="docs/screenshots/phone-new-folder.png" width="240" alt="Explorador de carpetas"><br><sub><b>Repos</b>: tus repos git · <b>Carpetas</b>: explora cualquier carpeta</sub></p>
+<p align="center"><img src="docs/screenshots/phone-new-session.png" width="240" alt="Asistente de sesión nueva">&nbsp;&nbsp;<img src="docs/screenshots/phone-new-folder.png" width="240" alt="Explorador de carpetas"><br><sub><b>repos</b>: tus repos git · <b>carpetas</b>: explora cualquier carpeta</sub></p>
 
-Toca **Nueva** en la barra superior:
+Toca **Nueva** (a pantalla completa en el celular, un diálogo en la computadora). Es un asistente de 3 pasos:
 
-1. **Proyecto**: busca entre tus repos. Aparece cada repositorio git que esté directamente dentro de una carpeta de `PROJECT_ROOTS`. Busca por nombre y por carpeta, sin importar tildes ni mayúsculas, y los usados hace poco salen primero. También puedes escribir una ruta que empiece con `/` o `~/`. **Enter** elige el primer resultado. Cambia el selector de arriba del buscador de **Repos** a **Carpetas** para explorar cualquier carpeta: al tocar una se abre y queda elegida, y `..` sube un nivel. Con una carpeta elegida, **★ Favorito** la agrega a la pestaña **Favoritos** (tócalo otra vez para quitarla; la × de la lista también la quita). Se guardan en `data/favorites.json`, así todos los dispositivos ven los mismos, y el diálogo abre en **Favoritos** cuando tienes alguno.
-2. **Comando**: qué comando o alias ejecutar (de `CLAUDE_CMDS`), o **Solo terminal (sin Claude)** para abrir solo un shell interactivo en esa carpeta (si no eliges carpeta, abre en `~`). Recuerda el último que usaste.
-3. **Nombre (opcional)**: nombre de la sesión, en tmux y en Claude (se pasa como `--name`, igual que `ct -n`). Por defecto es el de la carpeta, con `-2`, `-3`… si ya existe.
-4. **Crear** la arranca en segundo plano: `tmux new-session -d -c <carpeta> $SHELL -ilc '<cmd>; exec $SHELL -il'`. Usa un shell interactivo de login, así funcionan tus alias y tu PATH, y al salir de Claude te queda el shell.
+1. **Proyecto**: busca entre tus repos. Los chips **★ favoritos | repos | carpetas** de arriba de la lista eligen el origen. En **repos** aparece cada repositorio git que esté directamente dentro de una carpeta de `PROJECT_ROOTS`. Busca por nombre y por carpeta, sin importar tildes ni mayúsculas, y los usados hace poco salen primero. También puedes escribir una ruta que empiece con `/` o `~/`. **Enter** elige el primer resultado. **carpetas** sirve para explorar cualquier carpeta: al tocar una se abre y queda elegida, y `..` sube un nivel. Con una carpeta elegida, **★ Favorito** la agrega a los favoritos (tócalo otra vez para quitarla; la × de la lista también la quita). Se guardan en `data/favorites.json`, así todos los dispositivos ven los mismos, y el asistente abre en favoritos cuando tienes alguno.
+2. **Comando**: un selector con cada comando o alias de `CLAUDE_CMDS`, más **shell** para abrir solo un shell interactivo en esa carpeta, sin Claude (si no eliges carpeta, abre en `~`). Recuerda el último que usaste.
+3. **Nombre** (opcional): nombre de la sesión, en tmux y en Claude (se pasa como `--name`, igual que `ct -n`). El texto de ejemplo muestra el de por defecto: el de la carpeta, con `-2`, `-3`… si ya existe.
+
+Abajo se ve una vista previa informativa, `$ tmux new-session -d -s <nombre> -c <carpeta> <cmd>`, y **Crear sesión** la arranca en segundo plano. Por debajo, el comando corre con `$SHELL -ilc '<cmd>; exec $SHELL -il'`, un shell interactivo de login, así funcionan tus alias y tu PATH, y al salir de Claude te queda el shell.
 
 ### Terminal
 
 <p align="center"><img src="docs/screenshots/phone-terminal.png" width="260" alt="Vista de terminal"></p>
 
-La sesión real de tmux, en vivo. La barra muestra el nombre (tócalo para abrir la **hoja de sesiones** y saltar a otra; un contador indica cuántas otras esperan respuesta), un indicador de **conexión** (Wi-Fi verde si está conectada; Wi-Fi tachado en rojo si no, y se reconecta sola) un botón **?** que explica cada tecla y botón (con sus mismos iconos), un botón rojo de **terminar sesión** (icono de encendido) que, tras confirmar, escribe `/exit` en Claude para que muestre su resumen de salida habitual y quede el shell (solo aparece mientras Claude está abierto). Cuando Claude ya salió, una franja sobre las teclas ofrece **Retomar** (vuelve a la misma conversación con `--resume <id>`, leído del mensaje de salida de Claude, o `--continue`) y **Nueva** (una conversación nueva), ambas con el comando con que se lanzó la sesión, y el botón de **historial**.
+La sesión real de tmux, en vivo. La barra muestra el nombre (tócalo para abrir la **hoja de sesiones** y saltar a otra; un contador indica cuántas otras esperan respuesta), el selector **Terminal | Chat** (ver [Chat](#chat)) y un botón rojo de **terminar sesión** (icono de encendido) que, tras confirmar, escribe `/exit` en Claude para que muestre su resumen de salida habitual y quede el shell (solo aparece mientras Claude está abierto). Debajo, la **franja de estado** muestra el modelo, la rama de git, el % de contexto con una barrita, los límites de uso de 5h/7d, el costo y el modo, leídos de la statusline de Claude Code (los campos que no están en pantalla se ocultan). La conexión se recupera sola. Cuando Claude ya salió, una franja sobre las teclas ofrece **Retomar** (vuelve a la misma conversación con `--resume <id>`, leído del mensaje de salida de Claude, o `--continue`) y **+ Nueva** (una conversación nueva), ambas con el comando con que se lanzó la sesión.
+
+El teclado del celular es una cuadrícula de 6 columnas. En **Terminal** tiene dos filas: `1 2 3 Esc ⇧Tab Parar` y luego un **Tab** ancho y resaltado abajo a la izquierda, con `← ↑ ↓ →`.
 
 | Tecla | Manda | Para qué |
 |---|---|---|
-| **Detener** | `Ctrl+C` | Interrumpir / detener a Claude |
+| **Parar** | `Ctrl+C` | Interrumpir / detener a Claude. Es una tecla roja sólida que hay que **mantener unos 0,6 s**: se va llenando y luego manda Ctrl+C con una vibración. Un toque corto solo muestra *Mantén para detener*. |
 | `1` `2` `3` | el número | Responder menús numerados ("1. Yes / 2. … / 3. No") |
-| `A−` `A+` | — | Tamaño de letra de la terminal (se recuerda en el dispositivo) |
 | **Esc** | `Esc` | Cancelar / volver en la interfaz de Claude |
 | **Tab** | `Tab` | Autocompletar |
 | **⇧Tab** | `Shift+Tab` | Cambiar de modo (p. ej. aceptar ediciones / modo plan) |
 | ↑ ↓ | flechas | Moverse por menús y por el historial de prompts |
 | ← → | flechas | Mover el cursor dentro de lo que estás escribiendo |
-| ↵ **Enter** | `Enter` | Confirmar |
 
-El botón **?** de la barra superior lista cada tecla y botón con su icono y lo que hace.
+En el celular no hay tecla Enter: el botón de enviar con la caja vacía manda **Enter**. El tamaño de letra de la terminal (`A−`/`A+` en la computadora) está en [Ajustes](#ajustes) en el celular, igual que **Qué hace cada tecla**, la ayuda que lista cada tecla y botón con su icono.
 
 Las teclas no le quitan el foco a la caja de texto, así que el teclado del celular no se cierra.
 
@@ -276,20 +288,25 @@ Se guardan en la computadora en `$TMPDIR/claude-remote-uploads/` (permisos 0700;
 
 **🔖 Comandos guardados**: el botón del marcador junto a la caja de texto abre tus comandos. Toca uno para insertarlo en la caja (y revisarlo antes) o ▶ para enviarlo directo; ahí mismo se editan o borran. Arriba hay un buscador que filtra por nombre o texto (sin importar tildes ni mayúsculas). Lo que ya tengas escrito en la caja aparece listo para guardarlo. Se guardan en la computadora en `data/snippets.json`, así todos los dispositivos ven la misma lista.
 
-<p align="center"><img src="docs/screenshots/phone-help.png" width="240" alt="Ayuda de teclas">&nbsp;&nbsp;<img src="docs/screenshots/phone-snippets.png" width="240" alt="Comandos guardados">&nbsp;&nbsp;<img src="docs/screenshots/phone-ended.png" width="240" alt="Tras terminar Claude: Retomar o Nueva">&nbsp;&nbsp;<img src="docs/screenshots/phone-switcher.png" width="240" alt="Hoja de sesiones"><br><sub>Ayuda de teclas (?) · Comandos guardados · Tras /exit: Retomar o Nueva · Hoja de sesiones</sub></p>
+<p align="center"><img src="docs/screenshots/phone-help.png" width="240" alt="Ayuda de teclas">&nbsp;&nbsp;<img src="docs/screenshots/phone-snippets.png" width="240" alt="Comandos guardados">&nbsp;&nbsp;<img src="docs/screenshots/phone-ended.png" width="240" alt="Tras terminar Claude: Retomar o Nueva">&nbsp;&nbsp;<img src="docs/screenshots/phone-switcher.png" width="240" alt="Hoja de sesiones"><br><sub>Ayuda de teclas (Ajustes) · Comandos guardados · Tras /exit: Retomar o Nueva · Hoja de sesiones</sub></p>
 
-### Historial
+### Chat
 
-<p align="center"><img src="docs/screenshots/phone-history.png" width="260" alt="Vista de historial"></p>
+<p align="center"><img src="docs/screenshots/phone-history.png" width="260" alt="Vista Chat">&nbsp;&nbsp;<img src="docs/screenshots/phone-chat.png" width="260" alt="Vista Chat con una tarjeta de permiso"><br><sub>Vista Chat · Tarjeta de permiso</sub></p>
 
-Toca el ícono del reloj para leer la conversación completa con calma:
+Cambia la barra de **Terminal** a **Chat** para leer la conversación completa con calma. La elección se recuerda en cada dispositivo y el chat se actualiza en vivo: el servidor avisa los cambios de la transcripción por Server-Sent Events, así los mensajes nuevos aparecen unos 0,2 s después de que Claude los escribe, y los que tú mandas salen al instante.
 
-- **Tus mensajes** van a la derecha en burbujas naranjas. **Los de Claude** van a la izquierda con Markdown: títulos, listas, negritas, código en línea y bloques de código con scroll horizontal.
+> [!NOTE]
+> Claude Code escribe cada bloque de texto en la transcripción solo cuando el bloque está completo, así que una respuesta larga se ve en vivo en la terminal pero aparece en el chat cuando termina ese bloque.
+
+- **Tarjeta de permiso**: cuando Claude pide permiso, una tarjeta muestra la herramienta (p. ej. `Edit(nuxt.config.ts)`), el diff si es una edición (líneas − en rojo, + en verde) o el comando a ejecutar, y los botones **1 · Sí**, **2 · Sí, toda la sesión**, **3 · No, explicar**. Mandan la misma tecla que `1`/`2`/`3`, y sus textos salen del aviso real en pantalla.
+- **Teclas en el chat** (celular): `1 · Sí / 2 · Siempre / 3 · No` solo mientras hay un permiso pendiente, y luego `Tab Esc ⇧Tab ⌨ teclas Parar`; **⌨ teclas** despliega el teclado completo.
+- **Tus mensajes** van a la derecha en burbujas. **Los de Claude** van a la izquierda con Markdown: títulos, listas, negritas, código en línea y bloques de código con scroll horizontal.
 - **Las herramientas** aparecen como filas compactas con un ícono por tipo (terminal para Bash, archivo para Read/Edit/Write, lupa para Grep/Glob, globo para las web, robot para agentes). Las seguidas se agrupan en **"N herramientas"**; tócalas para desplegarlas.
 - **Horas** (HH:MM) y separadores por día (*Hoy*, *Ayer*, fecha).
 - **El contexto de plugins** que se inyecta al iniciar la sesión (p. ej. claude-mem, context-mode) y **el resumen de compactación** aparecen como tarjetas plegadas con su origen y tamaño; tócalas para leerlas.
-- El botón 🔍 abre un **buscador** (sin distinguir mayúsculas ni tildes) en mensajes, comandos y notas de plugins. Resalta las coincidencias; el contador y ↑ ↓ (o Enter / Shift+Enter) saltan entre ellas, de la más reciente a la más vieja, cargando mensajes anteriores y abriendo tarjetas plegadas si hace falta.
-- El botón 🔧 oculta o muestra las herramientas y se recuerda en el dispositivo. **Ir al final** baja al último mensaje. En conversaciones largas se dibujan primero los últimos 300 mensajes; **Cargar anteriores** trae el resto.
+- **⌕ buscar** abre un **buscador** (sin distinguir mayúsculas ni tildes) en mensajes, comandos y notas de plugins. Resalta las coincidencias; el contador y ↑ ↓ (o Enter / Shift+Enter) saltan entre ellas, de la más reciente a la más vieja, cargando mensajes anteriores y abriendo tarjetas plegadas si hace falta.
+- **⚒** oculta o muestra las herramientas y se recuerda en el dispositivo. **Ir al final** baja al último mensaje. En conversaciones largas se dibujan primero los últimos 300 mensajes; **Cargar anteriores** trae el resto.
 - **Imágenes**: los archivos que Claude manda con `SendUserFile` salen como miniaturas, y las rutas de imágenes en los mensajes son enlaces. Al tocar una se abre el visor (también se abre tocando la ruta de una imagen en la terminal).
 - Si no encuentra la transcripción (p. ej. una sesión que no es de Claude Code), muestra el scrollback de tmux como texto.
 
@@ -297,17 +314,37 @@ Toca el ícono del reloj para leer la conversación completa con calma:
 
 El contenido de la transcripción siempre se escapa antes de darle formato.
 
+### Ajustes
+
+<p align="center"><img src="docs/screenshots/phone-settings.png" width="260" alt="Pantalla de ajustes"></p>
+
+Una pantalla propia (a pantalla completa en el celular; el engranaje del riel de íconos en la computadora):
+
+- **Apariencia**: **Tema** `auto | claro | oscuro` (auto sigue al sistema), **Letra terminal** (− N px +) y **Terminal oscura en tema claro** (activada por defecto).
+- **Avisos**: **Avisos push** suscribe o da de baja este dispositivo (reemplaza al antiguo botón 🔔; al apagarlo se da de baja). **Avisar al terminar** además avisa a este dispositivo cada vez que Claude termina su turno. **Mostrar teclas** y **Vibrar al tocar teclas**.
+- **Ayuda**: **Qué hace cada tecla**, la ayuda de teclas que antes estaba en el botón **?**.
+- **Servidor · solo lectura**: `CLAUDE_CMDS`, `PROJECT_ROOTS`, `ALLOWED_LOGINS` (abreviado), `LAPTOP_TERMINAL` y `NOTIFY_ON_STOP`, leídos de `GET /api/config`, que no expone ningún secreto. Se cambian en el entorno (ver [Configuración](#configuración)).
+- Abajo se ven la versión y el commit de la app.
+
+El tema, el tamaño de letra y los interruptores se guardan en cada dispositivo.
+
 ### Escritorio
 
-En pantallas de 1024 px o más, la lista de sesiones se vuelve una **barra lateral** junto a la terminal, así cambiar de sesión es un clic. La barra mantiene un orden fijo (por creación) para que las tarjetas no salten; las que esperan respuesta siguen resaltadas. Abajo se ven la versión y el commit de la app.
+En pantallas de 1024 px o más tienes un espacio de trabajo tipo IDE:
 
-- **Vista dividida**: el botón de dividir de cada tarjeta agrega esa sesión a una cuadrícula de hasta **4 terminales**. Haz clic en una terminal para darle el foco (anillo claro): las teclas, la caja de texto, el historial y *terminar sesión* actúan sobre esa. La ✕ de una terminal la quita de la vista dividida; un clic en una tarjeta que no está en ella la abre sola.
-- **Ordenar la vista dividida**: arrastra una terminal por su barra de título sobre otra para intercambiarlas, o arrastra una tarjeta de la barra lateral sobre una terminal para ponerla en ese lugar (si ya hay 4, reemplaza a esa terminal). El botón de disposición del encabezado (visible con 2 o más terminales) alterna entre **cuadrícula**, **columnas** y **filas**, y se recuerda.
-- **Atajos**: **Alt+1…9** abre la sesión N de la barra; **Alt+↑ / Alt+↓** va a la anterior o la siguiente, o pasa el foco entre terminales en la vista dividida; **Alt+\\** oculta o muestra la barra lateral (también el botón de panel a la izquierda del título de la terminal; se recuerda la elección).
-- El historial se abre como un panel centrado.
+- **Riel de íconos** a la izquierda: **Sesiones** (muestra u oculta el panel de sesiones, también con **Alt+\\**; se recuerda), **Nueva**, **Comandos guardados**, **Chat** y **Ajustes**.
+- **Panel de sesiones**: la lista de sesiones con un orden fijo (por creación) para que las filas no salten; las que esperan respuesta siguen resaltadas.
+- **Pestañas**: una pestaña por sesión abierta (la × cierra la pestaña, no la sesión), con el selector **Terminal | Chat**, **⊞ Dividir** y **⏻ Terminar** al lado.
+- **Barra de teclas** por grupos: `[RESPONDER 1 2 3] [Esc Tab ⇧Tab] [← ↑ ↓ →] ↵ Enter … A− 13 A+ ■ Ctrl+C`. El grupo **Responder** se pone ámbar mientras Claude espera una respuesta. Debajo, el prompt **❯ Escribe a Claude…** con el botón de adjuntar y **Enviar ↵**.
+- **Barra de estado** abajo: modelo, rama de git, % de contexto, límites de 5h/7d, costo y modo, más el estado de la conexión y el host.
+- **Vista dividida**: **⊞ Dividir** pone las pestañas abiertas lado a lado, hasta **4**. El encabezado dice *Vista dividida · N sesiones* y tiene un selector de disposición, **⊞ Cuadrícula | ▥ Columnas | ▤ Filas** (se recuerda), y **✕ Salir**. Cada panel tiene una barra de título con un asa ⠿ para arrastrar, su estado, su atajo **Alt+N** y ✕. En el panel de sesiones, cada sesión muestra su lugar (1–4), o **+** para agregarla. Haz clic en un panel para darle el foco: las teclas y el prompt actúan sobre ese (se ve como un chip, *→ nombre*).
+- **Ordenar la vista dividida**: arrastra un panel por su barra de título sobre otro para intercambiarlos, o arrastra una sesión del panel de sesiones sobre una terminal para ponerla en ese lugar (si ya hay 4, reemplaza a esa terminal).
+- **Atajos**: **Alt+1…9** abre la sesión N del panel; **Alt+↑ / Alt+↓** va a la anterior o la siguiente, o pasa el foco entre paneles en la vista dividida; **Alt+\\** oculta o muestra el panel de sesiones.
 
-<img src="docs/screenshots/desktop-split.png" alt="Escritorio: barra lateral y vista dividida" width="100%">
-<img src="docs/screenshots/desktop-history.png" alt="Historial en escritorio" width="100%">
+<img src="docs/screenshots/desktop-list.png" alt="Escritorio: riel de íconos, panel de sesiones y terminal" width="100%">
+<img src="docs/screenshots/desktop-terminal.png" alt="Escritorio: terminal con la barra de teclas por grupos y la barra de estado" width="100%">
+<img src="docs/screenshots/desktop-split.png" alt="Escritorio: vista dividida" width="100%">
+<img src="docs/screenshots/desktop-history.png" alt="Chat en escritorio" width="100%">
 
 ## El comando `ct`
 
@@ -341,7 +378,7 @@ Todo se configura con variables de entorno: en el servicio de systemd, o delante
 | `ALLOW_ANY_TAILNET` | *(apagado)* | `1` deja entrar a cualquier dispositivo de tu tailnet cuando ambas listas están vacías. Sin esto, el acceso por la tailnet se rechaza. |
 | `CLAUDE_CMDS` | `claude` | Comandos o alias que ofrece *Nueva*, separados por coma; el primero es el de por defecto. Solo se aceptan nombres con `[A-Za-z0-9_.-]`. |
 | `PROJECT_ROOTS` | `~/projects:~/code:~/src` | Carpetas (separadas por `:`) cuyos subdirectorios directos con git se listan en *Nueva*. Las que no existen se ignoran. |
-| `NOTIFY_ON_STOP` | *(apagado)* | `1` también avisa cada vez que Claude termina y te espera. |
+| `NOTIFY_ON_STOP` | *(apagado)* | `1` avisa a **todos** los dispositivos cada vez que Claude termina y te espera. Sin esto, solo avisa a los que activaron *Ajustes → Avisar al terminar*. |
 | `LAPTOP_TERMINAL` | `gnome-terminal --` | Terminal que usa *Abrir en la laptop*; se le agrega `tmux attach-session -t <panel>`. Ej.: `x-terminal-emulator -e` o `kitty`. |
 | `DATA_DIR` | `./data` | Dónde se guardan las llaves VAPID (`vapid.json`) y las suscripciones push (`subscriptions.json`). Se crea con permisos 0700; las llaves se generan solas la primera vez. |
 | `VAPID_SUBJECT` | `mailto:claude-remote@localhost` | URI de contacto que se envía a los servicios de push. |
@@ -390,7 +427,7 @@ Qué lo protege:
 El celular no llega al servidor. La app guarda una página de ayuda la primera vez que la abres con la laptop encendida, y
 la muestra cuando no se puede llegar a la laptop (o Tailscale responde 502/503/504 porque el servicio está caído). Revisa que
 la laptop esté despierta, que Tailscale esté activo en ambos dispositivos y que el servicio corra
-(`systemctl --user restart claude-remote`). La página reintenta cada 5 segundos y carga la app en cuanto la laptop responde.
+(`systemctl --user restart claude-remote`). La página reintenta cada 5 segundos y carga la app en cuanto la laptop responde. Usa los colores de la app y sigue el tema claro u oscuro.
 </details>
 
 <details>
@@ -424,10 +461,10 @@ Los servicios de usuario de systemd no cargan el perfil de tu shell. Pon las car
 <details>
 <summary><b>No llegan los avisos</b></summary>
 
-- Abre la app desde la PWA **instalada** (con HTTPS) y toca la 🔔: debe llegar un aviso de prueba.
+- Abre la app desde la PWA **instalada** (con HTTPS) y activa **Ajustes → Avisos push**: debe llegar un aviso de prueba.
 - Revisa que los hooks estén en la carpeta de configuración que de verdad usa Claude (`make hooks DIRS="…"`) y reinicia Claude.
 - No se avisa de una sesión que estás viendo en la app en ese momento.
-- Los avisos de "terminó" necesitan `NOTIFY_ON_STOP=1`.
+- Los avisos de "terminó" necesitan **Ajustes → Avisar al terminar** en ese dispositivo, o `NOTIFY_ON_STOP=1` para todos.
 </details>
 
 <details>
@@ -437,7 +474,7 @@ Instala las herramientas de compilación con `sudo apt install build-essential p
 </details>
 
 <details>
-<summary><b>El historial sale como texto plano en vez de chat</b></summary>
+<summary><b>La vista Chat sale como texto plano en vez de chat</b></summary>
 
 No se encontró la transcripción (p. ej. la sesión usa un `CLAUDE_CONFIG_DIR` que el servidor no puede leer, o no es Claude Code), así que muestra el scrollback de tmux.
 </details>

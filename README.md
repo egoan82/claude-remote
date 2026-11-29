@@ -14,13 +14,14 @@ and lets you answer, approve, interrupt and start sessions from anywhere, privat
 
 **English** · [Español](README.es.md)
 
-<img src="docs/screenshots/hero.png" alt="claude-remote on a phone: session list, live terminal and chat-style history" width="100%">
+<img src="docs/screenshots/hero.png" alt="claude-remote on a phone and a computer: session list with status, live terminal, chat view with a permission card, light and dark themes" width="100%">
 
 </div>
 
 > [!NOTE]
-> The app's interface is in **Spanish** (for example, *Nueva* = New, *Espera respuesta* = Waiting for you,
-> *Trabajando* = Working, *Esperando agente* = Waiting for an agent, *Libre* = Idle, *Detener* = Stop). This README translates every label it mentions.
+> The app's interface is in **Spanish** (for example, *Nueva* = New, *Espera* = Waiting for you,
+> *Trabaja* = Working, *Agente* = Waiting for an agent, *Libre* = Idle, *Parar* / *Detener* = Stop, *Ajustes* = Settings,
+> *Sí* = Yes). This README translates every label it mentions.
 
 ---
 
@@ -56,25 +57,33 @@ The server is a single Node.js process (no framework, no build step) bound to `1
 
 | | |
 |---|---|
-| 🗂️ **Session list with live status** | Finds every tmux pane whose process tree runs `claude` and shows it as a card. The status is **Espera respuesta** (waiting for you, amber and pulsing), **Trabajando** (working, orange spinner), **Esperando agente** (Claude finished its turn but a background agent is still running, purple) or **Libre** (idle, green), next to the last lines on screen. Sessions waiting for you are sorted first, and the tab title shows how many there are. The list refreshes every 3 s; pull down to refresh it right away. |
-| 🖥️ **Live terminal** | Opens the real tmux session in [xterm.js](https://xtermjs.org) over a WebSocket. It's the same session you see on your computer, not a copy. |
-| ⌨️ **Special keys + Detener** | A two-row key pad with plain-text labels: `1` `2` `3` to answer menus, `Esc`, `Tab`, `⇧Tab` to switch modes, `←` `↑` `↓` `→`, `Enter`, font size `A−`/`A+`, and a red **Detener** button that sends **Ctrl+C**. |
+| 🗂️ **Session list with live status** | Finds every tmux pane whose process tree runs `claude` and shows it as a dense row: a small status square with a short label (**ESPERA** waiting for you, **TRABAJA** working, **AGENTE** waiting for a background agent, **LIBRE** idle, **FIN** Claude ended), chips with the tmux target and account, how long ago it was active, and a one-line preview of the conversation. Filter by **Todas · Atención · Activas · Libres** (All · Needs attention · Active · Idle). Sessions waiting for you are sorted first on the phone, and the tab title shows how many there are. The list refreshes every 3 s. |
+| 🖥️ **Terminal \| Chat** | Every session has two sibling views. **Terminal** opens the real tmux session in [xterm.js](https://xtermjs.org) over a WebSocket (the same session you see on your computer, not a copy). **Chat** shows the same conversation as a readable chat that updates live. The choice is remembered on each device. |
+| 🛂 **Permission card** | When Claude asks for permission, the chat shows a card with the tool (e.g. `Edit(nuxt.config.ts)`), the diff for edits or the command to run, and buttons **1 · Sí**, **2 · Sí, toda la sesión**, **3 · No, explicar** (Yes · Yes, for the whole session · No, explain) that send the same key as `1`/`2`/`3`. The option labels are read from the real prompt on screen. |
+| 📊 **Status bar** | Model, git branch, context % with a small bar, 5h/7d usage limits, cost and mode, parsed on the server from Claude Code's statusline on screen (fields that aren't there are hidden). On a computer it also shows the connection state and the host. |
+| ⌨️ **Special keys + Parar** | A compact 6-column key pad: `1` `2` `3` to answer menus, `Esc`, `Tab`, `⇧Tab` to switch modes, `←` `↑` `↓` `→`, and a solid red **Parar** (Stop) key that sends **Ctrl+C** only when you **hold** it, so it can't be hit by accident. |
 | ✍️ **Prompt box** | Write long prompts comfortably. Multi-line text is sent as a bracketed paste, so line breaks don't submit early. With a hardware keyboard, **Enter** sends and **Shift+Enter** adds a new line. |
 | 📎 **Attach images** | Pick a photo or screenshot, or paste one with Ctrl+V on a computer. It is shrunk to a 2000 px maximum on the phone, uploaded to your computer, and its path is pasted into Claude, which attaches it as `[Image #N]`. |
-| 💬 **Chat-style history** | Reads the session's Claude Code transcript (`.jsonl`) and shows it as a chat: your messages, Claude's answers with Markdown and code blocks, and tool calls grouped into collapsible rows. Long commands are split at `&&`, `||` and `|` so they are easy to read, and every command or code block has a copy button. If no transcript is found, it falls back to the tmux scrollback. |
-| 🖼️ **Image viewer** | Image paths (png, jpg, gif, webp) shown in the terminal or the history are tappable and open full screen, with a tap to switch between fit and actual size, and a download button. Files Claude sends with `SendUserFile` show up in the history as thumbnails. The server only serves image files, and it resolves symlinks before checking the extension. |
-| 🔔 **Push notifications** | With the optional Claude Code hooks, your phone gets a notification when Claude needs permission or your attention. Tapping it opens that session. |
-| ➕ **New session with project search** | Start Claude in any of your repos: search by name or folder (accents and case ignored, recent ones first) or type a path, and star the folders you use every day as favorites. Choose which command or alias to run (or a plain terminal without Claude) and, optionally, a session name. |
+| 💬 **Live chat view** | Reads the session's Claude Code transcript (`.jsonl`) and shows it as a chat: your messages, Claude's answers with Markdown and code blocks, and tool calls grouped into collapsible rows. Long commands are split at `&&`, `||` and `|` so they are easy to read, and every command or code block has a copy button. The server pushes transcript changes over Server-Sent Events, so new messages show up about 0.2 s after Claude writes them, and the ones you send appear at once. If no transcript is found, it falls back to the tmux scrollback. |
+| 🖼️ **Image viewer** | Image paths (png, jpg, gif, webp) shown in the terminal or the chat are tappable and open full screen, with a tap to switch between fit and actual size, and a download button. Files Claude sends with `SendUserFile` show up in the chat as thumbnails. The server only serves image files, and it resolves symlinks before checking the extension. |
+| 🔔 **Push notifications** | With the optional Claude Code hooks, your phone gets a notification when Claude needs permission or your attention, and, if you turn it on for that device, when Claude finishes its turn. Tapping it opens that session. |
+| ➕ **New session with project search** | A 3-step stepper (project, command, name) to start Claude in any of your repos: search by name or folder (accents and case ignored, recent ones first) or type a path, and star the folders you use every day as favorites. Choose which command or alias to run (or a plain shell without Claude) and, optionally, a session name. |
 | 🔖 **Saved commands** | Save frequent commands or prompts on your computer and insert them into the prompt box, or send them with one tap, from any device. |
 | 🏷️ **`/rename` titles** | If you named a conversation with Claude Code's `/rename`, that name is shown instead of the folder name. |
-| 🪟 **Desktop sidebar + split view** | On a computer the session list stays in a sidebar next to the terminal, and you can put up to 4 sessions side by side or hide the sidebar to give the terminals the full width. On the phone, tap the terminal title to jump to another session. |
-| 📱 **Installable PWA** | Add it to your home screen and it opens full screen like a native app. Built mobile-first with safe-area support, big touch targets and a dark graphite theme with orange accents. Works fine on desktop too. |
+| 🪟 **Desktop workspace + split view** | On a computer you get an IDE-like layout: an icon rail, a sessions panel, one tab per open session, and a key bar. Split the open tabs side by side (up to 4) as a grid, columns or rows, or hide the sessions panel to give the terminals the full width. On the phone, tap the terminal title to jump to another session. |
+| ⚙️ **Settings** | Theme, terminal font size, push notifications, key pad and vibration options, the keys help, and a read-only view of the server configuration (no secrets), all in one screen. |
+| 📱 **Installable PWA** | Add it to your home screen and it opens full screen like a native app. Built mobile-first with safe-area support and big touch targets. The "Consola" look is dense and IDE-like: IBM Plex Sans/Mono, angular corners, small square status indicators and a teal accent, in **light and dark themes** (auto follows the OS). Works fine on desktop too. |
 
 <table>
 <tr>
 <td align="center"><img src="docs/screenshots/phone-list.png" width="240" alt="Session list"><br><sub>Session list</sub></td>
 <td align="center"><img src="docs/screenshots/phone-terminal.png" width="240" alt="Terminal"><br><sub>Live terminal + keys</sub></td>
-<td align="center"><img src="docs/screenshots/phone-history.png" width="240" alt="History"><br><sub>Chat-style history</sub></td>
+<td align="center"><img src="docs/screenshots/phone-history.png" width="240" alt="Chat"><br><sub>Chat view</sub></td>
+</tr>
+<tr>
+<td align="center"><img src="docs/screenshots/phone-chat.png" width="240" alt="Chat with a permission card"><br><sub>Permission card in the chat</sub></td>
+<td align="center"><img src="docs/screenshots/phone-new-session.png" width="240" alt="New session"><br><sub>New session</sub></td>
+<td align="center"><img src="docs/screenshots/phone-settings.png" width="240" alt="Settings"><br><sub>Settings</sub></td>
 </tr>
 </table>
 
@@ -103,10 +112,10 @@ Phone (PWA) ──HTTPS via Tailscale──▶ tailscale serve ──▶ claude-
 </details>
 
 - **Discovery**: `tmux list-panes -a`, then for each pane it walks the process tree in `/proc` looking for a process named `claude`.
-- **Status**: guessed from what's on screen. A permission or choice prompt means *waiting*, "esc to interrupt" means *working*, "Waiting for N background agent" means *waiting for an agent*, anything else is *idle*.
+- **Status**: guessed from what's on screen. A permission or choice prompt means *waiting*, "esc to interrupt" means *working*, "Waiting for N background agent" means *waiting for an agent*, anything else is *idle*. The status bar fields (model, branch, context, limits, cost, mode) are parsed from Claude Code's statusline on screen, and the permission card from the prompt on screen.
 - **Terminal**: `node-pty` runs `tmux attach-session -t <pane>` and streams it to xterm.js. Closing the page detaches; it never kills the session.
-- **History**: finds the session's transcript through `/proc/<pid>/environ` (`CLAUDE_CONFIG_DIR`) and `<config>/sessions/<pid>.json`, then parses the last 8 MB of the `.jsonl`.
-- **Notifications**: Claude Code `Notification` and `Stop` hooks `curl` the local server, which sends a Web Push (VAPID) to your subscribed devices. No notification is sent for a session you're currently viewing in the app.
+- **Chat**: finds the session's transcript through `/proc/<pid>/environ` (`CLAUDE_CONFIG_DIR`) and `<config>/sessions/<pid>.json`, then parses the last 8 MB of the `.jsonl`. While the chat is open, `GET /api/panes/:pane/watch` (Server-Sent Events) tells the page every time the transcript changes. Claude writes each text block to the transcript when the block is complete, so a long reply streams in the terminal but appears in the chat when that block finishes.
+- **Notifications**: Claude Code `Notification` and `Stop` hooks `curl` the local server, which sends a Web Push (VAPID) to your subscribed devices. No notification is sent for a session you're currently viewing in the app. "Finished" (`Stop`) notifications go to every device with `NOTIFY_ON_STOP=1`, otherwise only to the devices that turned on *Avisar al terminar* (stored per subscription through `POST /api/push/prefs`).
 
 ## Requirements
 
@@ -202,14 +211,14 @@ This adds a `Notification` and a `Stop` hook that run `hooks/notify.sh`. The scr
 and always exits 0, so nothing happens if the server is down.
 
 - You get a notification when Claude **needs permission** or **your attention**.
-- "Finished and waiting for your next message" notifications are **off by default** because they're too frequent. Turn them on with `NOTIFY_ON_STOP=1`.
+- "Finished and waiting for your next message" notifications are **off by default** because they're too frequent. Turn them on per device in **Ajustes → Avisar al terminar** (Settings → Notify when finished), or for every device with `NOTIFY_ON_STOP=1`.
 - If the hook can't reach the server on 7681 (custom port), set `CLAUDE_REMOTE_PORT` in the environment Claude runs in.
 
 ### 6. Install it on your phone
 
 1. Open Tailscale on the phone, then open `https://<computer>.<tailnet>.ts.net` in the browser.
 2. **Android/Chrome**: menu ⋮ → *Add to Home screen*. **iPhone/Safari**: Share → *Add to Home Screen*.
-3. Open it from the home screen and tap the 🔔 bell to enable notifications. A test notification confirms it works.
+3. Open it from the home screen, then go to **Ajustes** (Settings) and turn on **Avisos push** (push notifications). A test notification confirms it works.
 
 HTTPS is required both to install the PWA and to receive push, which is why it goes through `tailscale serve`.
 
@@ -219,53 +228,57 @@ HTTPS is required both to install the PWA and to receive push, which is why it g
 
 <p align="center"><img src="docs/screenshots/phone-list.png" width="260" alt="Session list"></p>
 
-Every Claude Code session running in tmux appears as a card:
+Every Claude Code session running in tmux appears as a row:
 
 - **Name**: the `/rename` title, or the folder name.
-- **Status badge**:
-  - 🟠 **Espera respuesta**: Claude is waiting for you (a permission or choice prompt). These cards glow amber and are sorted first.
-  - 🔶 **Trabajando**: Claude is working.
-  - 🟣 **Esperando agente**: Claude finished its turn and is waiting for a background agent to finish (with several, the badge shows the count, e.g. *Esperando 3 agentes*).
-  - 🟢 **Libre**: idle, ready for a new prompt.
-- **Meta line**: the tmux target (`session:window.pane`), the Claude account (from `CLAUDE_CONFIG_DIR`, e.g. `~/.claude-work` → `work`, or the launch command once Claude has exited; each `CLAUDE_CMDS` entry gets its own color), the working directory, and a 🖥️ monitor icon if the session is also attached in another terminal (a crossed-out monitor, *en segundo plano*, if no terminal has it open).
-- **Preview**: the last lines on screen.
-- **No terminal**: if no terminal is attached to the session (for example, you closed the tab without exiting Claude), it keeps running in the background and is not an error: the left bar still shows Claude's state, and the card adds two buttons: **Abrir en la laptop** opens a terminal window on the laptop attached to the session (`LAPTOP_TERMINAL`), and **Cerrar** closes it after confirming. The conversation is kept, so you can resume it with `ct -- --resume`.
-- **Claude terminó** (Claude finished): when Claude has exited and only the leftover shell remains, the card says so and offers just **Cerrar** to remove it. If that shell is still open in a laptop terminal (what `ct` leaves behind), closing it also closes that terminal. Shells with a running process, or hand-opened tmux shells with a terminal attached, are never listed.
-- **Terminal**: a plain terminal opened from **Nueva** (no Claude). It offers **Abrir en la laptop** (when no terminal has it open) and **Cerrar**; closing it stops whatever is running in it.
+- **Status square + label**:
+  - **ESPERA** (amber): Claude is waiting for you (a permission or choice prompt). These rows are sorted first on the phone.
+  - **TRABAJA**: Claude is working.
+  - **AGENTE**: Claude finished its turn and is waiting for a background agent to finish (with several, the label shows the count, e.g. *3 agentes*).
+  - **LIBRE**: idle, ready for a new prompt.
+  - **FIN**: Claude has exited.
+- **Chips**: the tmux target (`session:window.pane`) and the Claude account (from `CLAUDE_CONFIG_DIR`, e.g. `~/.claude-work` → `work`, or the launch command once Claude has exited; `shell` for a plain terminal), then how long ago it was active and *abierta en la laptop* (open on the laptop) if a terminal on the computer has it attached.
+- **Preview**: one line from the conversation.
+- **Filters**: tabs with counts on the phone, **Todas · Atención · Activas · Libres** (All · Needs attention · Working or waiting for agents · Idle); a **Todas / Atención / Activas** segment on a computer. The choice is remembered.
+- **Claude terminó** (Claude finished): when Claude has exited and only the leftover shell remains, the row says so and offers just **Cerrar** (Close) to remove it. If that shell is still open in a laptop terminal (what `ct` leaves behind), closing it also closes that terminal. Shells with a running process, or hand-opened tmux shells with a terminal attached, are never listed.
+- **Terminal**: a plain terminal opened from **Nueva** (no Claude). It offers **Abrir en la laptop** (Open on the laptop, when no terminal has it open; uses `LAPTOP_TERMINAL`) and **Cerrar**; closing it stops whatever is running in it.
 
-Tap a card to open it. The list refreshes every 3 seconds while visible; **pull down** to refresh right away.
+A Claude session with no terminal attached (for example, you closed the tab without exiting Claude) keeps running in the background and is not an error. Its row offers **Abrir en la laptop** (Open on the laptop) and **Cerrar** (Close); the conversation is kept, so you can also resume it later with `ct -- --resume`.
+
+Tap a row to open it. The list refreshes every 3 seconds while visible; pull down to refresh it right away.
 With no sessions you get an empty state that explains how to start one. If the server can't be reached, a red banner says so.
 
 ### New session (“Nueva”)
 
-<p align="center"><img src="docs/screenshots/phone-new-session.png" width="240" alt="New session dialog">&nbsp;&nbsp;<img src="docs/screenshots/phone-new-folder.png" width="240" alt="Folder browser"><br><sub><b>Repos</b>: your git repos · <b>Carpetas</b>: browse any folder</sub></p>
+<p align="center"><img src="docs/screenshots/phone-new-session.png" width="240" alt="New session stepper">&nbsp;&nbsp;<img src="docs/screenshots/phone-new-folder.png" width="240" alt="Folder browser"><br><sub><b>repos</b>: your git repos · <b>carpetas</b>: browse any folder</sub></p>
 
-Tap **Nueva** in the header:
+Tap **Nueva** (full screen on the phone, a dialog on a computer). It is a 3-step stepper:
 
-1. **Proyecto**: search your repos. Every git repository directly inside a `PROJECT_ROOTS` folder is listed. The search matches name and parent folder, ignores accents and case, and shows recently used projects first. You can also type a path starting with `/` or `~/`. **Enter** picks the first result. Switch the toggle above the search from **Repos** to **Carpetas** to browse any folder instead: tap a folder to open and select it, `..` goes up one level. Once a folder is picked, **★ Favorito** next to it adds it to the **Favoritos** tab (tap again to remove; × in the list also removes it). Favorites are stored in `data/favorites.json`, so every device shares them, and the dialog opens on **Favoritos** whenever you have any.
-2. **Comando**: which command or alias to run (from `CLAUDE_CMDS`), or **Solo terminal (sin Claude)** for a plain interactive shell in that folder (with no folder chosen it starts in `~`). It remembers your last choice.
-3. **Nombre (opcional)**: session name, in tmux and in Claude (passed as `--name`, like `ct -n`). It defaults to the folder name, with `-2`, `-3`… added if that name is taken.
-4. **Crear** starts it detached: `tmux new-session -d -c <dir> $SHELL -ilc '<cmd>; exec $SHELL -il'`. It uses an interactive login shell, so your aliases and PATH work, and you get a shell back when Claude exits.
+1. **Proyecto**: search your repos. The chips **★ favoritos | repos | carpetas** (favorites | repos | folders) above the list pick the source. Every git repository directly inside a `PROJECT_ROOTS` folder is listed under **repos**. The search matches name and parent folder, ignores accents and case, and shows recently used projects first. You can also type a path starting with `/` or `~/`. **Enter** picks the first result. **carpetas** browses any folder instead: tap a folder to open and select it, `..` goes up one level. Once a folder is picked, **★ Favorito** next to it adds it to the favorites (tap again to remove; × in the list also removes it). Favorites are stored in `data/favorites.json`, so every device shares them, and the stepper opens on favorites whenever you have any.
+2. **Comando**: a segment with each command or alias from `CLAUDE_CMDS`, plus **shell** for a plain interactive shell in that folder without Claude (with no folder chosen it starts in `~`). It remembers your last choice.
+3. **Nombre** (optional): session name, in tmux and in Claude (passed as `--name`, like `ct -n`). The placeholder shows the default: the folder name, with `-2`, `-3`… added if that name is taken.
+
+The footer shows an informational preview, `$ tmux new-session -d -s <name> -c <dir> <cmd>`, and **Crear sesión** (Create session) starts it detached. Under the hood the command runs through `$SHELL -ilc '<cmd>; exec $SHELL -il'`, an interactive login shell, so your aliases and PATH work, and you get a shell back when Claude exits.
 
 ### Terminal
 
 <p align="center"><img src="docs/screenshots/phone-terminal.png" width="260" alt="Terminal view"></p>
 
-The real tmux session, live. The header shows the session name (tap it to open the **session switcher**, a sheet with all your sessions; a badge counts the other ones waiting for a reply), a **connection** indicator (green Wi-Fi when connected, red crossed-out Wi-Fi when disconnected; it reconnects automatically) a **?** button that explains every key and button (with the same icons), a red **end session** button (power icon) that, after confirming, types `/exit` into Claude so it prints its usual exit summary and the shell stays open (only shown while Claude is running). Once Claude has exited, a strip above the keys offers **Retomar** (reopens the same conversation with `--resume <id>`, read from Claude's exit message, or `--continue`) and **Nueva** (a fresh conversation), both using the command the session was started with, and the **history** button.
+The real tmux session, live. The header shows the session name (tap it to open the **session switcher**, a sheet with all your sessions; a badge counts the other ones waiting for a reply), the **Terminal | Chat** switch (see [Chat](#chat)), and a red **end session** button (power icon) that, after confirming, types `/exit` into Claude so it prints its usual exit summary and the shell stays open (only shown while Claude is running). Below it, the **status strip** shows the model, git branch, context % with a small bar, 5h/7d usage limits, cost and mode, read from Claude Code's statusline (fields that aren't on screen are hidden). The connection reconnects automatically. Once Claude has exited, a strip above the keys offers **Retomar** (Resume: reopens the same conversation with `--resume <id>`, read from Claude's exit message, or `--continue`) and **+ Nueva** (a fresh conversation), both using the command the session was started with.
+
+The phone key pad is a 6-column grid. In **Terminal** it has two rows: `1 2 3 Esc ⇧Tab Parar`, then a wide accent **Tab** at the bottom left and `← ↑ ↓ →`.
 
 | Key | Sends | Use it for |
 |---|---|---|
-| **Detener** | `Ctrl+C` | Interrupt / stop Claude |
+| **Parar** (Stop) | `Ctrl+C` | Interrupt / stop Claude. It's a solid red key you must **hold for about 0.6 s**: it fills up, then sends Ctrl+C with a vibration. A short tap only shows *Mantén para detener* (hold to stop). |
 | `1` `2` `3` | the digit | Answer numbered menus ("1. Yes / 2. … / 3. No") |
-| `A−` `A+` | — | Terminal font size (remembered on the device) |
 | **Esc** | `Esc` | Cancel / go back in Claude's UI |
 | **Tab** | `Tab` | Autocomplete |
 | **⇧Tab** | `Shift+Tab` | Cycle modes (e.g. auto-accept edits / plan mode) |
 | ↑ ↓ | arrow keys | Move through menus and prompt history |
 | ← → | arrow keys | Move the cursor inside what you are typing |
-| ↵ **Enter** | `Enter` | Confirm |
 
-The **?** button in the header lists every key and button with its icon and what it does.
+There is no Enter key on the phone: the send button with an empty box sends **Enter**. The terminal font size (`A−`/`A+` on a computer) is in [Settings](#settings-ajustes) on the phone, and so is **Qué hace cada tecla** (What each key does), the help that lists every key and button with its icon.
 
 The keys never steal focus, so the phone keyboard stays open.
 
@@ -277,20 +290,25 @@ The file is saved on the computer in `$TMPDIR/claude-remote-uploads/` (mode 0700
 
 **🔖 Saved commands**: the bookmark button next to the prompt box opens your saved commands. Tap one to insert it into the box (to review it first), or ▶ to send it right away; edit or delete them there too. A search box at the top filters them by name or text (accents and case ignored). Whatever is already typed in the box is pre-filled so you can save it. They are stored on the computer in `data/snippets.json`, so every device sees the same list.
 
-<p align="center"><img src="docs/screenshots/phone-help.png" width="240" alt="Key help">&nbsp;&nbsp;<img src="docs/screenshots/phone-snippets.png" width="240" alt="Saved commands">&nbsp;&nbsp;<img src="docs/screenshots/phone-ended.png" width="240" alt="After ending Claude: Retomar or Nueva">&nbsp;&nbsp;<img src="docs/screenshots/phone-switcher.png" width="240" alt="Session switcher"><br><sub>Key help (?) · Saved commands · After /exit: Retomar or Nueva · Session switcher</sub></p>
+<p align="center"><img src="docs/screenshots/phone-help.png" width="240" alt="Key help">&nbsp;&nbsp;<img src="docs/screenshots/phone-snippets.png" width="240" alt="Saved commands">&nbsp;&nbsp;<img src="docs/screenshots/phone-ended.png" width="240" alt="After ending Claude: Retomar or Nueva">&nbsp;&nbsp;<img src="docs/screenshots/phone-switcher.png" width="240" alt="Session switcher"><br><sub>Key help (Settings) · Saved commands · After /exit: Retomar or Nueva · Session switcher</sub></p>
 
-### History
+### Chat
 
-<p align="center"><img src="docs/screenshots/phone-history.png" width="260" alt="History view"></p>
+<p align="center"><img src="docs/screenshots/phone-history.png" width="260" alt="Chat view">&nbsp;&nbsp;<img src="docs/screenshots/phone-chat.png" width="260" alt="Chat view with a permission card"><br><sub>Chat view · Permission card</sub></p>
 
-Tap the clock icon for a readable version of the whole conversation:
+Switch the header from **Terminal** to **Chat** for a readable version of the whole conversation. The choice is remembered on each device, and the chat updates live: the server pushes transcript changes over Server-Sent Events, so new messages show up about 0.2 s after Claude writes them, and the messages you send appear at once.
 
-- **Your messages** are on the right in orange bubbles. **Claude's** are on the left with Markdown: headings, lists, bold, inline code and horizontally scrollable code blocks.
+> [!NOTE]
+> Claude Code writes each text block to the transcript only when the block is complete, so a long reply streams in the terminal but shows up in the chat when that block finishes.
+
+- **Permission card**: when Claude asks for permission, a card shows the tool (e.g. `Edit(nuxt.config.ts)`), the diff for edits (− lines in red, + lines in green) or the command to run, and the buttons **1 · Sí**, **2 · Sí, toda la sesión**, **3 · No, explicar** (Yes · Yes, for the whole session · No, explain). They send the same key as `1`/`2`/`3`, and their labels come from the real prompt on screen.
+- **Keys in the chat** (phone): `1 · Sí / 2 · Siempre / 3 · No` (Yes / Always / No) only while a permission is pending, then `Tab Esc ⇧Tab ⌨ teclas Parar`; **⌨ teclas** (keys) expands the full key pad.
+- **Your messages** are on the right in bubbles. **Claude's** are on the left with Markdown: headings, lists, bold, inline code and horizontally scrollable code blocks.
 - **Tool calls** appear as compact rows with an icon per type (terminal for Bash, file for Read/Edit/Write, magnifier for Grep/Glob, globe for web tools, robot for agents). Consecutive calls collapse into **“N herramientas”**; tap to expand.
 - **Timestamps** (HH:MM) and day separators (*Hoy* = today, *Ayer* = yesterday).
 - **Plugin context** injected at session start (e.g. claude-mem, context-mode) and the **compaction summary** show up as collapsed cards with their source and size; tap to read them.
-- The 🔍 button opens a **search** bar (case- and accent-insensitive) over messages, commands and plugin notes. Matches are highlighted; the counter and ↑ ↓ (or Enter / Shift+Enter) jump between them, newest first, loading older messages and opening collapsed cards as needed.
-- The 🔧 button hides or shows tool calls and is remembered on the device. **Ir al final** jumps to the bottom. Long conversations render the last 300 messages first; **Cargar anteriores** loads earlier ones.
+- **⌕ buscar** (search) opens a search bar (case- and accent-insensitive) over messages, commands and plugin notes. Matches are highlighted; the counter and ↑ ↓ (or Enter / Shift+Enter) jump between them, newest first, loading older messages and opening collapsed cards as needed.
+- **⚒** hides or shows tool calls and is remembered on the device. **Ir al final** jumps to the bottom. Long conversations render the last 300 messages first; **Cargar anteriores** loads earlier ones.
 - **Images**: files Claude sends with `SendUserFile` appear as thumbnails, and image paths in messages are links. Tapping one opens the image viewer (also reachable by tapping an image path in the terminal).
 - If the transcript can't be found (e.g. a session not started by Claude Code), it shows the tmux scrollback as plain text.
 
@@ -298,17 +316,37 @@ Tap the clock icon for a readable version of the whole conversation:
 
 Transcript content is always HTML-escaped before formatting.
 
+### Settings (“Ajustes”)
+
+<p align="center"><img src="docs/screenshots/phone-settings.png" width="260" alt="Settings screen"></p>
+
+A screen of its own (full screen on the phone; the gear in the icon rail on a computer):
+
+- **Apariencia** (Appearance): **Tema** (Theme) `auto | claro | oscuro` (auto | light | dark; auto follows the OS), **Letra terminal** (terminal font size, − N px +), and **Terminal oscura en tema claro** (keep the terminal dark in the light theme, on by default).
+- **Avisos** (Notifications): **Avisos push** subscribes or unsubscribes this device (it replaces the old 🔔 button; turning it off unsubscribes the device). **Avisar al terminar** (Notify when finished) also notifies this device every time Claude finishes its turn. **Mostrar teclas** (Show keys) and **Vibrar al tocar teclas** (Vibrate on key press).
+- **Ayuda** (Help): **Qué hace cada tecla** (What each key does), the key help that used to be behind the **?** button.
+- **Servidor · solo lectura** (Server · read only): `CLAUDE_CMDS`, `PROJECT_ROOTS`, `ALLOWED_LOGINS` (shortened), `LAPTOP_TERMINAL` and `NOTIFY_ON_STOP`, read from `GET /api/config`, which exposes no secrets. Change them in the environment (see [Configuration](#configuration)).
+- The footer shows the app version and commit.
+
+Theme, font size and the toggles are stored on each device.
+
 ### Desktop
 
-On a screen 1024 px or wider, the session list becomes a **sidebar** next to the terminal, so switching sessions is one click. The sidebar keeps a stable order (by creation) so cards don't jump around; sessions waiting for you are still highlighted. The app version and commit are shown at the bottom.
+On a screen 1024 px or wider you get an IDE-like workspace:
 
-- **Split view**: the split button on each card adds that session to a grid of up to **4 terminals**. Click a terminal to focus it (light ring): the keys, the prompt box, history and *end session* act on the focused one. The ✕ on a terminal removes it from the split; clicking a card outside the split opens it alone.
-- **Arrange the split**: drag a terminal by its title bar onto another to swap them, or drag a sidebar card onto a terminal to put it in that spot (it replaces that terminal when 4 are already open). The layout button in the header (shown with 2+ terminals) switches between **grid**, **columns** and **rows**, and is remembered.
-- **Shortcuts**: **Alt+1…9** opens session N of the sidebar; **Alt+↑ / Alt+↓** goes to the previous/next session, or moves focus between terminals in split view; **Alt+\\** hides or shows the sidebar (also the panel button left of the terminal title; the choice is remembered).
-- The history opens as a centered panel.
+- **Icon rail** on the left: **Sesiones** (Sessions; toggles the sessions panel, also **Alt+\\**, remembered), **Nueva** (New), **Comandos guardados** (Saved commands), **Chat** and **Ajustes** (Settings).
+- **Sessions panel**: the session list with a stable order (by creation) so rows don't jump around; sessions waiting for you are still highlighted.
+- **Tabs**: one tab per open session (× closes the tab, not the session), with the **Terminal | Chat** segment, **⊞ Dividir** (Split) and **⏻ Terminar** (End session) next to them.
+- **Key bar** in groups: `[RESPONDER 1 2 3] [Esc Tab ⇧Tab] [← ↑ ↓ →] ↵ Enter … A− 13 A+ ■ Ctrl+C`. The **Responder** (Answer) group turns amber while Claude waits for an answer. Below it, the prompt **❯ Escribe a Claude…** (Write to Claude…) with the attach button and **Enviar ↵** (Send).
+- **Status bar** at the bottom: model, git branch, context %, 5h/7d limits, cost and mode, plus the connection state and the host.
+- **Split view**: **⊞ Dividir** puts the open tabs side by side, up to **4**. The header reads *Vista dividida · N sesiones* (Split view · N sessions) and has a layout segment, **⊞ Cuadrícula | ▥ Columnas | ▤ Filas** (grid | columns | rows, remembered), and **✕ Salir** (Exit). Each panel has a title bar with a ⠿ drag handle, its status, its **Alt+N** shortcut and ✕. In the sessions panel, every session shows its slot (1–4), or **+** to add it. Click a panel to focus it: the keys and the prompt act on the focused one (shown as a chip, *→ name*).
+- **Arrange the split**: drag a panel by its title bar onto another to swap them, or drag a session from the panel onto a terminal to put it in that spot (it replaces that terminal when 4 are already open).
+- **Shortcuts**: **Alt+1…9** opens session N of the panel; **Alt+↑ / Alt+↓** goes to the previous/next session, or moves focus between panels in split view; **Alt+\\** hides or shows the sessions panel.
 
-<img src="docs/screenshots/desktop-split.png" alt="Desktop: sidebar and split view" width="100%">
-<img src="docs/screenshots/desktop-history.png" alt="Desktop history" width="100%">
+<img src="docs/screenshots/desktop-list.png" alt="Desktop: icon rail, sessions panel and terminal" width="100%">
+<img src="docs/screenshots/desktop-terminal.png" alt="Desktop: terminal with the grouped key bar and the status bar" width="100%">
+<img src="docs/screenshots/desktop-split.png" alt="Desktop: split view" width="100%">
+<img src="docs/screenshots/desktop-history.png" alt="Desktop chat" width="100%">
 
 ## The `ct` helper
 
@@ -342,7 +380,7 @@ All settings are environment variables. Put them in the systemd unit, or prefix 
 | `ALLOW_ANY_TAILNET` | *(off)* | `1` allows any device in your tailnet when both lists above are empty. Without it, tailnet access is rejected. |
 | `CLAUDE_CMDS` | `claude` | Comma-separated commands or shell aliases offered in *Nueva*; the first is the default. Only `[A-Za-z0-9_.-]` names are accepted. |
 | `PROJECT_ROOTS` | `~/projects:~/code:~/src` | Colon-separated folders whose direct children that are git repos are listed in *Nueva*. Missing folders are skipped. |
-| `NOTIFY_ON_STOP` | *(off)* | `1` also sends a push each time Claude finishes and waits for you. |
+| `NOTIFY_ON_STOP` | *(off)* | `1` sends a push to **every** device each time Claude finishes and waits for you. Without it, only the devices that turned on *Ajustes → Avisar al terminar* get it. |
 | `LAPTOP_TERMINAL` | `gnome-terminal --` | Terminal command used by *Abrir en la laptop*; `tmux attach-session -t <pane>` is appended. E.g. `x-terminal-emulator -e` or `kitty`. |
 | `DATA_DIR` | `./data` | Where VAPID keys (`vapid.json`) and push subscriptions (`subscriptions.json`) are stored. Created with mode 0700 and generated on first run. |
 | `VAPID_SUBJECT` | `mailto:claude-remote@localhost` | Contact URI sent to push services. |
@@ -391,7 +429,7 @@ Found a security issue? Please open a private security advisory on the repositor
 The phone can't reach the server. The app caches a help page the first time you open it with the laptop on, and shows it
 whenever the laptop is unreachable (or Tailscale answers 502/503/504 because the service is down). Check that the laptop is
 awake, that Tailscale is on in both devices, and that the service runs (`systemctl --user restart claude-remote`).
-The page retries every 5 seconds and loads the app as soon as the laptop answers.
+The page retries every 5 seconds and loads the app as soon as the laptop answers. It uses the app's colors and follows the light/dark theme.
 </details>
 
 <details>
@@ -425,10 +463,10 @@ systemd user units don't load your shell profile. Put the right directories in t
 <details>
 <summary><b>No push notifications</b></summary>
 
-- Open the app from the **installed** PWA over HTTPS and tap 🔔: you should get a test notification.
+- Open the app from the **installed** PWA over HTTPS and turn on **Ajustes → Avisos push**: you should get a test notification.
 - Make sure the hooks are installed in the config dir Claude actually uses (`make hooks DIRS="…"`), then restart Claude.
 - Notifications are skipped for a session you're viewing in the app at that moment.
-- "Finished" notifications need `NOTIFY_ON_STOP=1`.
+- "Finished" notifications need **Ajustes → Avisar al terminar** on that device, or `NOTIFY_ON_STOP=1` for every device.
 </details>
 
 <details>
@@ -438,7 +476,7 @@ Install the build tools: `sudo apt install build-essential python3`, then `make 
 </details>
 
 <details>
-<summary><b>The history shows plain text instead of a chat</b></summary>
+<summary><b>The Chat view shows plain text instead of a chat</b></summary>
 
 The transcript couldn't be located (e.g. the session was started with a custom `CLAUDE_CONFIG_DIR` the server can't read, or it isn't Claude Code), so it fell back to the tmux scrollback.
 </details>

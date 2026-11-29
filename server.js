@@ -180,6 +180,28 @@ function translate(msg) {
   return msg;
 }
 
+// Stream de eventos: «data: change» cada vez que Claude escribe en la transcripción del panel (con un respiro
+// de 120 ms para juntar varias líneas). Si la transcripción cambia de archivo (/clear, otra conversación, Claude
+// se reabrió) se vuelve a vigilar la nueva. Comentarios «: ping» mantienen viva la conexión a través de tailscale serve.
+async function watchTranscript(req, res, pane) {
+  res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store', 'x-accel-buffering': 'no', connection: 'keep-alive' });
+  res.write('retry: 2000\n\n');
+  let file = null, watcher = null, timer = null, closed = false;
+  const emit = () => { clearTimeout(timer); timer = setTimeout(() => { if (!closed) res.write('data: change\n\n'); }, 120); };
+  const resolve = async () => {
+    const pid = await tmux.claudePid(pane).catch(() => 0);
+    const next = pid ? transcript.transcriptPath(pid) : null;
+    if (closed || next === file) return;
+    watcher?.close(); watcher = null; file = next;
+    if (file) { try { watcher = fs.watch(file, emit); watcher.on('error', () => {}); } catch { file = null; } }
+    emit();
+  };
+  await resolve();
+  const check = setInterval(resolve, 3000);
+  const ping = setInterval(() => res.write(': ping\n\n'), 25000);
+  req.on('close', () => { closed = true; clearInterval(check); clearInterval(ping); clearTimeout(timer); watcher?.close(); });
+}
+
 // Paneles abiertos ahora mismo desde la PWA (para no mandar push de lo que ya estás viendo).
 const watching = new Map();
 
@@ -198,7 +220,8 @@ async function route(req, res) {
     const event = ev.hook_event_name;
     // «Claude is waiting for your input» (idle_prompt) es el mismo caso que Stop: terminó y espera.
     const idle = event === 'Stop' || ev.notification_type === 'idle_prompt' || /waiting for your input/i.test(ev.message || '');
-    if (idle && !NOTIFY_ON_STOP) return send(res, 200, { ok: true, skipped: 'espera' });
+    // Al terminar: a todos con NOTIFY_ON_STOP=1, o solo a los dispositivos que activaron «Avisar al terminar».
+    if (idle && !NOTIFY_ON_STOP && !push.wantsStop()) return send(res, 200, { ok: true, skipped: 'espera' });
     if (watching.get(pane) > 0) return send(res, 200, { ok: true, skipped: 'viendo' });
     if (event === 'Notification' || event === 'Stop') {
       await push.notify({
@@ -206,7 +229,7 @@ async function route(req, res) {
         body: idle ? 'Terminó y espera tu siguiente mensaje' : translate(ev.message),
         pane: tmux.PANE_ID.test(pane) ? pane : null,
         tag: pane || info.project,
-      });
+      }, idle && !NOTIFY_ON_STOP ? (s) => s.stop : undefined);
     }
     return send(res, 200, { ok: true });
   }
@@ -245,14 +268,18 @@ async function route(req, res) {
   const relaunch = p.match(/^\/api\/panes\/(%25\d+|%\d+)\/relaunch$/);
   if (relaunch && req.method === 'GET') return send(res, 200, await tmux.relaunchInfo(decodeURIComponent(relaunch[1])));
 
+  // Avisos (SSE) cuando la transcripción del panel cambia: el chat recarga al instante en vez de esperar al sondeo.
+  const watch = p.match(/^\/api\/panes\/(%25\d+|%\d+)\/watch$/);
+  if (watch && req.method === 'GET') return watchTranscript(req, res, decodeURIComponent(watch[1]));
+
   const hist = p.match(/^\/api\/panes\/(%25\d+|%\d+)\/history$/);
   if (hist && req.method === 'GET') {
     const pane = decodeURIComponent(hist[1]);
     // Claude Code usa la pantalla alterna: tmux no guarda scrollback, así que se lee su transcripción.
     const pid = await tmux.claudePid(pane).catch(() => 0);
     if (url.searchParams.get('format') === 'json') {
-      const messages = transcript.messages(pid);
-      return send(res, 200, messages ? { messages } : { text: await tmux.history(pane) });
+      const r = transcript.messages(pid, true);
+      return send(res, 200, r ? { messages: r.list, pending: r.pending } : { text: await tmux.history(pane) });
     }
     const text = transcript.render(pid) ?? await tmux.history(pane);
     return send(res, 200, text, 'text/plain; charset=utf-8');
@@ -278,6 +305,23 @@ async function route(req, res) {
   if (p === '/api/version') return send(res, 200, VERSION);
   if (p === '/api/push/key') return send(res, 200, { key: push.publicKey });
   if (p === '/api/push/subscribe' && req.method === 'POST') { push.subscribe(await readJson(req)); return send(res, 201, { ok: true }); }
+  if (p === '/api/push/prefs' && req.method === 'POST') {
+    const { endpoint, stop } = await readJson(req);
+    return send(res, 200, push.prefs(String(endpoint || ''), typeof stop === 'boolean' ? { stop } : null));
+  }
+  // Ajustes del servicio, solo lectura y sin secretos (los correos se acortan).
+  if (p === '/api/config' && req.method === 'GET') {
+    const home = os.homedir();
+    const tilde = (d) => (d === home || d.startsWith(`${home}/`) ? `~${d.slice(home.length)}` : d);
+    const mask = (login) => login.replace(/^([^@]{1,4})[^@]*(@.*)?$/, (_, a, b = '') => `${a}…${b}`);
+    return send(res, 200, {
+      CLAUDE_CMDS: CLAUDE_CMDS.join(', '),
+      PROJECT_ROOTS: PROJECT_ROOTS.map(tilde).join(':'),
+      ALLOWED_LOGINS: ALLOWED_LOGINS.map(mask).join(', ') || (ALLOW_ANY_TAILNET ? 'cualquiera de la tailnet' : '—'),
+      LAPTOP_TERMINAL: process.env.LAPTOP_TERMINAL || 'gnome-terminal --',
+      NOTIFY_ON_STOP: NOTIFY_ON_STOP ? '1' : '0',
+    });
+  }
   if (p === '/api/push/test' && req.method === 'POST') {
     const n = await push.notify({ title: '🔔 claude-remote', body: 'Las notificaciones funcionan', tag: 'test' });
     return send(res, 200, { sent: n });

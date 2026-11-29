@@ -1,6 +1,6 @@
 // Service worker: hace instalable la PWA y muestra los avisos push.
 // Solo se guarda la página de «sin conexión»: el resto siempre va a la laptop.
-const CACHE = 'offline-v1';
+const CACHE = 'offline-v2';
 const OFFLINE = '/offline.html';
 
 self.addEventListener('install', (e) => e.waitUntil(

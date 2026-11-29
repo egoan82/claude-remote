@@ -7,6 +7,12 @@ const api = async (url, opts = {}) => {
 };
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const STATE = { waiting: 'Espera respuesta', working: 'Trabajando', agents: 'Esperando agente', idle: 'Libre', ended: 'Claude terminó', term: 'Terminal' };
+// Etiqueta corta (a la derecha de cada fila, pestaña y panel).
+const SHORT = { waiting: 'Espera', working: 'Trabaja', agents: 'Agente', idle: 'Libre', ended: 'Fin', term: 'Term' };
+const ago = (ms) => {
+  const s = Math.max(0, (Date.now() - ms) / 1000);
+  return s < 60 ? 'ahora' : s < 3600 ? `${Math.floor(s / 60)}m` : s < 86400 ? `${Math.floor(s / 3600)}h` : `${Math.floor(s / 86400)}d`;
+};
 // Iconos (trazos estilo Lucide) para las plantillas de abajo.
 const ICON = {
   folder: '<path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/>',
@@ -42,6 +48,27 @@ const ICON = {
 const icon = (n, c = 'i') => `<svg class="${c}" viewBox="0 0 24 24" aria-hidden="true">${ICON[n]}</svg>`;
 const store = { get: (k, d) => { try { return localStorage.getItem(k) ?? d; } catch { return d; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch {} } };
 
+// ---------------- tema ----------------
+// theme: 'auto' (sigue al sistema) | 'light' | 'dark'. darkTerm: la terminal sigue oscura con el tema claro.
+const DARK_OS = matchMedia('(prefers-color-scheme: dark)');
+const cssVar = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+const termTheme = () => {
+  const bg = cssVar('--term'), fg = cssVar('--term-text');
+  return { background: bg, foreground: fg, cursor: cssVar('--term-accent'), cursorAccent: bg, selectionBackground: `${cssVar('--term-accent')}55` };
+};
+function applyTheme() {
+  const t = store.get('theme', 'auto');
+  const dark = t === 'dark' || (t === 'auto' && DARK_OS.matches);
+  const r = document.documentElement;
+  r.dataset.theme = dark ? 'dark' : 'light';
+  if (!dark && store.get('darkTerm', '1') === '1') r.dataset.term = 'dark'; else delete r.dataset.term;
+  document.querySelector('meta[name="theme-color"]').content = dark ? '#0c0f13' : '#f2f4f6';
+  for (const b of document.querySelectorAll('#theme-seg button')) b.setAttribute('aria-pressed', String(b.dataset.theme === t));
+  const th = termTheme();
+  for (const x of tiles) x.term.options.theme = th; // se llama solo después de declarar tiles
+}
+DARK_OS.addEventListener('change', applyTheme);
+
 // Explica en claro por qué falló la lista (fetch solo dice «Failed to fetch» / «Load failed»).
 function connError(err) {
   if (navigator.onLine === false) return 'Tu celular no tiene internet. Reintentando…';
@@ -59,25 +86,71 @@ const stableOrder = (list) => [...list].sort((a, b) => Number(a.pane.slice(1)) -
 // Celular: primero las que esperan respuesta y luego por actividad.
 const urgentOrder = (list) => [...list].sort((a, b) => (a.state === 'waiting' ? -1 : 0) - (b.state === 'waiting' ? -1 : 0) || b.activity - a.activity);
 
+// Filtro de la lista: todas, atención (espera respuesta), activas (trabajando o con agentes) y libres.
+const FILTERS = {
+  all: () => true,
+  attention: (s) => s.state === 'waiting',
+  active: (s) => s.state === 'working' || s.state === 'agents',
+  idle: (s) => s.state === 'idle',
+};
+let listFilter = FILTERS[store.get('listFilter', 'all')] ? store.get('listFilter', 'all') : 'all';
+
+function rowHtml(s, i) {
+  const preview = (s.preview.filter((l) => l.trim()).slice(-1)[0] || "").trim();
+  const acct = s.account || (s.state === 'term' ? 'shell' : '');
+  const orphan = s.state === 'term'
+    ? `<div class="orphan"><span>Terminal sin Claude${s.attached ? ', abierta también en la laptop' : ''}.</span><div class="acts">${s.attached ? '' : '<button class="open-laptop" type="button">Abrir en la laptop</button>'}<button class="close-pane" type="button">Cerrar</button></div></div>`
+    : s.state === 'ended' ? `<div class="orphan"><span>${s.attached ? 'Claude ya salió; queda el shell abierto en una terminal de la laptop.' : 'Claude ya salió y solo queda el shell.'}</span><div class="acts"><button class="close-pane" type="button">Cerrar</button></div></div>`
+      // Claude abierto sin ninguna terminal de la laptop unida: abrirla ahí o cerrar el panel.
+      : s.attached ? '' : '<div class="orphan"><div class="acts"><button class="open-laptop" type="button">Abrir en la laptop</button><button class="close-pane" type="button">Cerrar</button></div></div>';
+  return `
+    <li class="card" data-st="${s.state}" data-pane="${esc(s.pane)}"${DESK.matches ? ' draggable="true"' : ''}>
+      <div class="top"><i class="sq"></i><span class="name">${esc(s.title || s.project)}</span><span class="st" title="${STATE[s.state]}">${s.state === 'agents' && s.agents > 1 ? `${s.agents} agentes` : SHORT[s.state]}</span><span class="slot"></span><button type="button" class="split-btn" title="Agregar a la vista dividida${i < 9 ? ` · Alt+${i + 1} la abre` : ''}" aria-label="Agregar a la vista dividida">+</button></div>
+      <div class="meta"><span class="chip" title="${esc(s.cwd)}">${esc(s.target)}</span>${acct ? `<span class="chip" title="Cuenta de Claude">${esc(acct)}</span>` : ''}<span>${s.attached ? 'abierta en la laptop · ' : ''}${ago(s.activity)}</span></div>
+      <pre>${esc(preview)}</pre>
+      ${orphan}
+    </li>`;
+}
+
+function renderList() {
+  const list = lastSessions;
+  const shown = (DESK.matches ? stableOrder(list) : urgentOrder(list));
+  const filtered = shown.filter(FILTERS[listFilter]);
+  const order = stableOrder(list).map((s) => s.pane);
+  $('#sessions').innerHTML = !list.length
+    ? `<li class="empty"><span class="logo big" aria-hidden="true">&gt;_</span><strong>No hay sesiones de Claude en tmux</strong><span>Crea una con “+” o lanza <code>ct</code> en la laptop.</span></li>`
+    : filtered.length ? filtered.map((s) => rowHtml(s, order.indexOf(s.pane))).join('')
+      : '<li class="none">Ninguna sesión en este filtro.</li>';
+  for (const b of $('#filters').children) {
+    b.setAttribute('aria-selected', String(b.dataset.f === listFilter));
+    b.querySelector('.n').textContent = list.filter(FILTERS[b.dataset.f]).length || (b.dataset.f === 'all' ? '0' : '');
+  }
+  const waiting = list.filter(FILTERS.attention).length;
+  $('#list-title').textContent = `Sesiones · ${list.length}`;
+  $('#list-att').textContent = split.length > 1 ? `${split.length} en vista` : waiting ? `${waiting} atención` : '';
+  $('#list-att').style.color = split.length > 1 ? 'var(--muted)' : '';
+}
+$('#filters').addEventListener('click', (e) => {
+  const f = e.target.closest('button')?.dataset.f;
+  if (!f || f === listFilter) return;
+  listFilter = f; store.set('listFilter', f);
+  renderList(); updateTermInfo();
+});
+
 async function refresh() {
   const asked = Date.now();
   try {
     const list = await api('/api/sessions');
     lastSessions = list;
     $('#status').textContent = '';
-    const shown = DESK.matches ? stableOrder(list) : urgentOrder(list);
-    $('#sessions').innerHTML = shown.length ? shown.map((s, i) => `
-      <li class="card ${s.state}${s.attached || s.state === 'term' ? '' : ' orphan'}" data-pane="${esc(s.pane)}"${DESK.matches ? ' draggable="true"' : ''}>
-        <div class="top">${icon('folder', 'i pico')}<span class="name">${esc(s.title || s.project)}</span><span class="badge ${s.state}">${icon(s.state)}${s.state === 'agents' && s.agents > 1 ? `Esperando ${s.agents} agentes` : STATE[s.state]}</span><button type="button" class="split-btn" aria-pressed="false" title="Ver junto a las otras (split)${i < 9 ? ` · Alt+${i + 1} para abrirla` : ''}" aria-label="Agregar al split">${icon('split')}</button></div>
-        <div class="meta"><span class="tgt">${icon('term')}${esc(s.target)}</span>${s.account ? `<span class="acct acct-${Number(s.tone) || 0}" title="Cuenta de Claude">${icon('bot')}${esc(s.account)}</span>` : ''}<span class="cwd">${esc(s.cwd)}</span>${s.attached ? `<span class="att" title="Abierta en otra terminal">${icon('monitor')}abierta en otra terminal</span>` : s.state === 'term' || s.state === 'ended' ? '' : `<span class="att bg" title="Ninguna terminal de la laptop la tiene abierta">${icon('detached')}en segundo plano</span>`}</div>
-        <pre>${esc((DESK.matches ? s.preview.filter((l) => l.trim()).slice(-1) : s.preview).join('\n'))}</pre>
-        ${s.state === 'term' ? `<div class="orphan">${icon('term')}<span>Terminal sin Claude${s.attached ? ', abierta también en la laptop' : ''}.</span><div class="acts">${s.attached ? '' : `<button class="open-laptop" type="button">${icon('monitor')}Abrir en la laptop</button>`}<button class="close-pane" type="button">Cerrar</button></div></div>`
-          : s.state === 'ended' ? `<div class="orphan">${icon('ended')}<span>${s.attached ? 'Claude ya salió y queda el shell abierto en una terminal de la laptop; al cerrarlo se cierra esa terminal.' : 'Claude ya salió y solo queda el shell, sin terminal abierta.'}</span><div class="acts"><button class="close-pane" type="button">Cerrar</button></div></div>`
-          : s.attached ? '' : `<div class="orphan"><div class="acts"><button class="open-laptop" type="button">${icon('monitor')}Abrir en la laptop</button><button class="close-pane" type="button">Cerrar</button></div></div>`}
-      </li>`).join('') : `
-      <li class="empty">${icon('empty', 'i big')}<strong>No hay sesiones de Claude en tmux</strong><span>Crea una con “Nueva” o lanza <code>ct</code> en la laptop.</span></li>`;
+    $('#list-foot').classList.remove('off');
+    if (!tiles.length) { $('#conn').className = 'dot on'; $('#conn').textContent = 'conectado'; }
+    renderList();
     const waiting = list.filter((s) => s.state === 'waiting').length;
     document.title = waiting ? `(${waiting}) Claude Remote` : 'Claude Remote';
+    // Pestañas de sesiones que ya no existen.
+    const alive = new Set(list.map((s) => s.pane));
+    if (openTabs.some((p) => !alive.has(p))) { openTabs = openTabs.filter((p) => alive.has(p) || tiles.some((t) => t.pane === p && t.born >= asked)); saveTabs(); }
     // Una terminal cuyo panel ya no existe (se cerró) sale de la vista en vez de reintentar para siempre.
     // Solo las abiertas antes de pedir la lista: una recién creada aún puede no venir en ella.
     const gone = tiles.filter((t) => t.born < asked && !list.some((s) => s.pane === t.pane)).map((t) => t.pane);
@@ -86,8 +159,11 @@ async function refresh() {
     $('#term-empty span').innerHTML = list.length ? EMPTY_HINT : 'Crea una con “Nueva” o lanza <code>ct</code> en la laptop.';
     if ($('#switcher').open) renderSwitcher();
     updateTermInfo();
+    chatOnRefresh();
   } catch (err) {
     $('#status').textContent = connError(err);
+    $('#list-foot').classList.add('off');
+    if (!tiles.length) { $('#conn').className = 'dot off'; $('#conn').textContent = 'desconectado'; }
   }
 }
 
@@ -130,12 +206,11 @@ class Tile {
     this.el = document.createElement('div');
     this.el.className = 'tile';
     this.el.dataset.pane = pane;
-    this.el.innerHTML = `<div class="tile-bar" draggable="true" title="Arrastra para mover"><span class="tile-name"></span><span class="tile-badge"></span><button type="button" class="ghost icon tile-close" title="Quitar del split" aria-label="Quitar del split">${icon('x')}</button></div><div class="tile-term"></div>`;
+    this.el.innerHTML = `<div class="tile-bar" draggable="true" title="Arrastra para intercambiar"><span class="grip" aria-hidden="true">⠿</span><i class="sq"></i><span class="tile-name"></span><span class="tile-st"></span><span class="tile-alt"></span><button type="button" class="tile-close" title="Quitar de la vista dividida" aria-label="Quitar de la vista dividida">✕</button></div><div class="tile-term"></div>`;
     $('#tiles').append(this.el);
     this.term = new Terminal({
-      fontSize: Number(store.get('fontSize', 12)), fontFamily: 'ui-monospace, "JetBrains Mono", Menlo, monospace',
-      cursorBlink: true, scrollback: 2000, allowProposedApi: true,
-      theme: { background: '#0a0a0a', foreground: '#f2efe9', cursor: '#ff7a45', cursorAccent: '#0a0a0a', selectionBackground: '#5a3322' },
+      fontSize: fontSize(), fontFamily: '"IBM Plex Mono", ui-monospace, Menlo, monospace',
+      cursorBlink: true, scrollback: 2000, allowProposedApi: true, theme: termTheme(),
     });
     this.fit = new FitAddon.FitAddon();
     this.term.loadAddon(this.fit);
@@ -165,7 +240,7 @@ class Tile {
   }
 
   resize() {
-    if (this.closed || $('#term-view').classList.contains('hidden')) return;
+    if (this.closed || !this.el.offsetParent) return; // oculta (lista en el celular o vista Chat)
     try { this.fit.fit(); } catch { return; }
     if (this.ws?.readyState === 1) this.ws.send(JSON.stringify({ t: 'r', c: this.term.cols, r: this.term.rows }));
   }
@@ -281,7 +356,12 @@ function linkImages(root) {
 }
 
 const sendInput = (d) => focused?.send(d);
-const updateConn = () => { $('#conn').className = `dot ${focused?.ws?.readyState === 1 ? 'on' : 'off'}`; };
+const updateConn = () => {
+  const on = focused?.ws?.readyState === 1;
+  $('#conn').className = `dot ${on ? 'on' : 'off'}`;
+  $('#conn').textContent = on ? 'conectado' : 'desconectado';
+  $('#strip .dot')?.classList.toggle('off', !on);
+};
 const sessionOf = (pane) => lastSessions.find((x) => x.pane === pane);
 // «blog-engine · blog-engine» se acorta a «blog-engine»: en el celular el título tiene poco espacio.
 const sessionName = (s) => { if (!s) return ''; const n = s.title || s.project; return n === s.session ? n : `${n} · ${s.session}`; };
@@ -293,6 +373,12 @@ function layout() {
   $('#term-view').classList.toggle('hidden', !DESK.matches && !open);
   $('#term-view').classList.toggle('no-term', !open);
   $('#tiles').dataset.n = tiles.length;
+  const splitting = DESK.matches && tiles.length > 1;
+  $('#term-view').classList.toggle('split', splitting);
+  document.body.classList.toggle('splitting', splitting);
+  $('#split-n').textContent = `${tiles.length} sesiones`;
+  // La vista dividida es solo de terminales.
+  if (splitting && sessionView === 'chat') setView('term', false);
 }
 
 // Muestra exactamente estos paneles (reusa las terminales que ya estaban abiertas) y enfoca uno.
@@ -312,12 +398,12 @@ function focusTile(t) {
   currentPane = t.pane;
   for (const x of tiles) x.el.classList.toggle('focus', x === t);
   const s = sessionOf(t.pane);
-  $('#prompt-text').placeholder = s?.state === 'term' || s?.state === 'ended' ? 'Escribe un comando…' : 'Escribe a Claude…';
   $('#btn-end').classList.toggle('hidden', s?.state === 'term' || s?.state === 'ended');
   $('#relaunch').classList.add('hidden');
   if (s?.state === 'ended') loadRelaunch(t.pane);
   updateConn();
   updateTermInfo();
+  if (sessionView === 'chat') loadChat(false);
   if (DESK.matches) {
     history.replaceState({ pane: t.pane }, '', `?pane=${encodeURIComponent(t.pane)}`);
     if (document.activeElement !== t.term.textarea && !document.activeElement?.closest('#prompt')) t.term.focus();
@@ -325,34 +411,99 @@ function focusTile(t) {
 }
 
 // Título, nombres y estados de las terminales abiertas, y marcas en la lista. Se llama en cada refresco.
+const shortName = (s) => (s ? s.title || s.project : '');
 function updateTermInfo() {
   const cur = sessionOf(currentPane);
-  // En el celular el encabezado es angosto: solo el nombre (la sesión de tmux se ve en la hoja de sesiones).
-  $('#term-title').textContent = (DESK.matches ? sessionName(cur) : cur && (cur.title || cur.project)) || currentPane || '';
+  const st = cur?.state || 'ended';
+  $('#term-title').textContent = shortName(cur) || currentPane || '';
+  $('#term-sq').parentElement.dataset.st = st;
+  $('#term-view').classList.toggle('st-waiting', st === 'waiting');
+  const busyless = st === 'term' || st === 'ended';
+  $('#prompt-text').placeholder = busyless ? 'Escribe un comando…'
+    : tiles.length > 1 ? `Escribe a ${shortName(cur)}…` : sessionView === 'chat' && !DESK.matches ? 'Mensaje a Claude…' : 'Escribe a Claude…';
+  $('#focus-chip').textContent = tiles.length > 1 && cur ? `→ ${shortName(cur)}` : '';
+  const order = stableOrder(lastSessions).map((s) => s.pane);
   for (const t of tiles) {
     const s = sessionOf(t.pane);
-    t.el.querySelector('.tile-name').textContent = sessionName(s) || t.pane;
-    t.el.querySelector('.tile-badge').innerHTML = s ? `<span class="badge ${s.state}">${icon(s.state)}${STATE[s.state]}</span>` : '';
+    t.el.dataset.st = s?.state || 'ended';
+    t.el.querySelector('.tile-name').textContent = shortName(s) || t.pane;
+    t.el.querySelector('.tile-st').textContent = s ? SHORT[s.state] : '';
+    const n = order.indexOf(t.pane);
+    t.el.querySelector('.tile-alt').textContent = n >= 0 && n < 9 ? `Alt+${n + 1}` : '';
   }
   for (const c of document.querySelectorAll('#sessions .card, #switch-list .card')) {
     c.classList.toggle('viewing', tiles.some((t) => t.pane === c.dataset.pane));
     c.classList.toggle('current', c.dataset.pane === currentPane);
-    c.classList.toggle('in-split', split.includes(c.dataset.pane));
-    const b = c.querySelector('.split-btn');
-    if (b) b.setAttribute('aria-pressed', String(split.includes(c.dataset.pane)));
+    c.classList.toggle('in-split', tiles.length > 1 && tiles.some((t) => t.pane === c.dataset.pane));
+    const slot = c.querySelector('.slot');
+    if (slot) {
+      const i = tiles.findIndex((t) => t.pane === c.dataset.pane);
+      slot.textContent = i >= 0 ? i + 1 : '';
+      slot.classList.toggle('focus', c.dataset.pane === currentPane);
+    }
   }
   // Celular: cuántas otras sesiones esperan respuesta, junto al título.
   const others = lastSessions.filter((s) => s.state === 'waiting' && s.pane !== currentPane).length;
   $('#switch-count').textContent = others || '';
   $('#switch-count').classList.toggle('hidden', !others);
+  renderTabs();
+  renderStatus(cur);
+  syncWatch();
+}
+
+// Barra de estado (escritorio) y tira de estado (celular): datos de la statusline de Claude de la sesión con foco.
+function renderStatus(s) {
+  const st = s?.status || {};
+  const pct = (n) => `${n}%`;
+  const ctx = st.ctxPct != null ? `ctx <span class="ctxbar"><i style="width:${Math.min(st.ctxPct, 100)}%"></i></span>${pct(st.ctxPct)}` : '';
+  const lim = [st.limit5h != null && `5h ${pct(st.limit5h)}`, st.limit7d != null && `7d ${pct(st.limit7d)}`].filter(Boolean).join(' · ');
+  const focus = tiles.length > 1 && s ? `<span>foco: <b>${esc(shortName(s))}</b></span>` : '';
+  $('#sb-info').innerHTML = [focus, st.model && `<b>${esc(st.model)}</b>`, st.branch && `⎇ ${esc(st.branch)}`, ctx, lim, st.cost && esc(st.cost), st.tokens && `${esc(st.tokens)} tokens`]
+    .filter(Boolean).map((x) => (x.startsWith('<span') ? x : `<span>${x}</span>`)).join('');
+  $('#sb-right').innerHTML = tiles.length > 1 ? '<span>Alt+↑/↓ foco · arrastra la barra para reordenar</span>' : st.mode ? `<span>${esc(st.mode)} · ⇧Tab</span>` : '';
+  // Tira del celular: en el chat cuenta mensajes y deja mostrar/ocultar herramientas.
+  const chat = sessionView === 'chat';
+  const hidden = $('#history-chat').classList.contains('no-tools');
+  const items = [`<span class="dot${focused?.ws?.readyState === 1 ? '' : ' off'}"></span>`, st.model && `<b>${esc(st.model)}</b>`, st.branch && `⎇ ${esc(st.branch)}`, st.ctxPct != null && `ctx ${pct(st.ctxPct)}`,
+    !chat && st.limit5h != null && `5h ${pct(st.limit5h)}`, !chat && st.cost && esc(st.cost),
+    chat && histMsgs.length && `${chatCounts().msgs} msj`, chat && `<button type="button" data-act="tools">⚒ ${hidden ? 'ocultas' : 'visibles'}</button>`];
+  $('#strip').innerHTML = s ? items.filter(Boolean).map((x) => `<span>${x}</span>`).join('') : '';
+}
+$('#strip').addEventListener('click', (e) => { if (e.target.closest('[data-act="tools"]')) $('#btn-hide-tools').click(); });
+
+// Pestañas (escritorio): las sesiones abiertas, en el orden en que se abrieron. Se recuerdan entre visitas.
+let openTabs = (() => { try { return JSON.parse(store.get('openTabs', '[]')).filter((p) => /^%\d+$/.test(p)); } catch { return []; } })();
+const saveTabs = () => store.set('openTabs', JSON.stringify(openTabs));
+function renderTabs() {
+  if (!DESK.matches) return;
+  $('#tabs').innerHTML = openTabs.map((p) => {
+    const s = sessionOf(p);
+    return `<div class="tab${p === currentPane ? ' on' : ''}" role="tab" aria-selected="${p === currentPane}" data-st="${s?.state || 'ended'}" data-pane="${esc(p)}" title="${esc(s ? `${sessionName(s)} · ${STATE[s.state]}` : p)}"><i class="sq"></i><span class="tname">${esc(shortName(s) || p)}</span><button type="button" class="tclose" aria-label="Cerrar pestaña">✕</button></div>`;
+  }).join('');
+}
+$('#tabs').addEventListener('click', (e) => {
+  const tab = e.target.closest('.tab');
+  if (!tab) return;
+  if (e.target.closest('.tclose')) return closeTab(tab.dataset.pane);
+  if (tab.dataset.pane !== currentPane) openPane(tab.dataset.pane, true);
+});
+$('#tabs').addEventListener('auxclick', (e) => { const tab = e.target.closest('.tab'); if (tab && e.button === 1) closeTab(tab.dataset.pane); });
+function closeTab(pane) {
+  const i = openTabs.indexOf(pane);
+  openTabs = openTabs.filter((p) => p !== pane); saveTabs();
+  if (pane !== currentPane) return renderTabs();
+  const next = openTabs[Math.min(i, openTabs.length - 1)];
+  if (next) openPane(next, true);
+  else { closeTerms(); history.replaceState(null, '', '/'); refresh(); }
 }
 
 // Abre un panel. Si ya está en el split, solo le pasa el foco; si no, se ve solo (y el split se deshace).
 function openPane(pane, push) {
+  if (!openTabs.includes(pane)) { openTabs.push(pane); saveTabs(); }
   if (DESK.matches && split.length > 1 && split.includes(pane)) showPanes(split, pane);
   else { split = []; showPanes([pane], pane); }
   if (push && !DESK.matches) history.pushState({ pane }, '', `?pane=${encodeURIComponent(pane)}`);
-  updateTermInfo();
+  renderList(); updateTermInfo();
 }
 
 // Agrega o quita un panel del split. El primero que se agrega se suma a la terminal que ya se estaba viendo.
@@ -366,9 +517,20 @@ function toggleSplit(pane) {
   const panes = split.length ? [...split] : tiles.filter((t) => t.pane !== pane).map((t) => t.pane).slice(0, 1);
   const keep = panes.includes(currentPane) ? currentPane : split.includes(pane) ? pane : panes[0];
   if (split.length < 2) split = [];
+  for (const p of panes) if (!openTabs.includes(p)) { openTabs.push(p); saveTabs(); }
   if (panes.length) showPanes(panes, keep); else closeTerms();
-  updateTermInfo();
+  renderList(); updateTermInfo();
 }
+
+// «Dividir»: las pestañas abiertas (hasta MAX_TILES, empezando por la actual) lado a lado. «Salir» deja la del foco.
+$('#btn-split').addEventListener('click', () => {
+  const panes = [currentPane, ...openTabs.filter((p) => p !== currentPane && sessionOf(p))].filter(Boolean).slice(0, MAX_TILES);
+  if (panes.length < 2) { flash('Abre otra sesión (o arrástrala aquí) para dividir'); return; }
+  split = panes;
+  showPanes(panes, currentPane);
+  renderList(); updateTermInfo();
+});
+$('#btn-unsplit').addEventListener('click', () => { const p = currentPane; split = []; showPanes([p], p); renderList(); updateTermInfo(); });
 
 // Arrastrar para ordenar (solo escritorio): la barra de una terminal o una tarjeta de la lista.
 // El panel arrastrado va en dragPane (dataTransfer no se puede leer durante dragover).
@@ -394,8 +556,9 @@ function placePane(src, dst) {
   else if (panes.length < MAX_TILES) panes.splice(j, 0, src);
   else panes[j] = src;
   split = panes.length > 1 ? panes : [];
+  if (!openTabs.includes(src)) { openTabs.push(src); saveTabs(); }
   showPanes(panes, src);
-  updateTermInfo();
+  renderList(); updateTermInfo();
 }
 
 // Disposición del split: cuadrícula, columnas lado a lado o filas apiladas. Se recuerda entre visitas.
@@ -403,17 +566,11 @@ const LAYOUTS = { grid: 'Cuadrícula', cols: 'Columnas', rows: 'Filas' };
 function setLayout(mode) {
   if (!LAYOUTS[mode]) mode = 'grid';
   $('#tiles').dataset.layout = mode;
-  const b = $('#btn-layout'), names = Object.keys(LAYOUTS), next = names[(names.indexOf(mode) + 1) % names.length];
-  b.innerHTML = icon(`lay-${mode}`);
-  b.title = `Disposición: ${LAYOUTS[mode]} · clic para ${LAYOUTS[next].toLowerCase()}`;
-  b.setAttribute('aria-label', b.title);
+  for (const b of $('#btn-layout').children) b.setAttribute('aria-pressed', String(b.dataset.layout === mode));
   store.set('splitLayout', mode);
 }
 setLayout(store.get('splitLayout', 'grid'));
-$('#btn-layout').addEventListener('click', () => {
-  const names = Object.keys(LAYOUTS);
-  setLayout(names[(names.indexOf($('#tiles').dataset.layout) + 1) % names.length]);
-});
+$('#btn-layout').addEventListener('click', (e) => { const m = e.target.closest('button')?.dataset.layout; if (m) setLayout(m); });
 
 // Tarjetas de la barra lateral: arrastrarlas sobre una terminal la pone en ese lugar del split.
 $('#sessions').addEventListener('dragstart', (e) => {
@@ -439,6 +596,7 @@ function closeTerms() {
   for (const t of tiles) t.destroy();
   tiles = []; focused = null; currentPane = null; split = [];
   layout();
+  syncWatch();
 }
 
 let flashTimer;
@@ -453,9 +611,9 @@ $('#btn-back').addEventListener('click', () => (history.state?.pane ? history.ba
 // Hoja de sesiones (celular): tocar el título de la terminal muestra las demás para saltar sin volver a la lista.
 function renderSwitcher() {
   $('#switch-list').innerHTML = stableOrder(lastSessions).map((s) => `
-    <li class="card compact ${s.state}" data-pane="${esc(s.pane)}">
-      <div class="top"><span class="name">${esc(s.title || s.project)}</span><span class="badge ${s.state}">${icon(s.state)}${STATE[s.state]}</span></div>
-      <div class="meta"><span class="tgt">${icon('term')}${esc(s.target)}</span></div>
+    <li class="card compact" data-st="${s.state}" data-pane="${esc(s.pane)}">
+      <div class="top"><i class="sq"></i><span class="name">${esc(shortName(s))}</span><span class="st">${SHORT[s.state]}</span></div>
+      <div class="meta"><span class="chip">${esc(s.target)}</span>${s.account ? `<span class="chip">${esc(s.account)}</span>` : ''}<span>${ago(s.activity)}</span></div>
     </li>`).join('') || '<li class="empty">No hay otras sesiones</li>';
   updateTermInfo();
 }
@@ -477,7 +635,7 @@ $('#btn-end').addEventListener('click', () => {
   if (!confirm(`¿Salir de Claude (/exit)?\nQueda la terminal con el comando para retomar la conversación.${aviso}`)) return;
   // Esc cancela lo que esté en curso; Ctrl+U borra lo que haya en la caja de Claude.
   if (busy) sendInput('\x1b');
-  setTimeout(() => { sendInput('\x15'); sendText('/exit'); $('#btn-end').classList.add('hidden'); $('#prompt-text').placeholder = 'Escribe un comando…'; }, busy ? 400 : 0);
+  setTimeout(() => { sendInput('\x15'); sendText('/exit'); $('#btn-end').classList.add('hidden'); $('#prompt-text').placeholder = 'Escribe un comando…'; setView('term'); }, busy ? 400 : 0);
   loadRelaunch(currentPane, 6);
 });
 
@@ -560,18 +718,59 @@ function switchTo(pane) {
 
 // Teclas rápidas. pointerdown + preventDefault evita que se cierre el teclado del celular.
 const KEYS = { 1: '1', 2: '2', 3: '3', esc: '\x1b', tab: '\t', stab: '\x1b[Z', up: '\x1b[A', down: '\x1b[B', left: '\x1b[D', right: '\x1b[C', enter: '\r', ctrlc: '\x03' };
+const vibrate = () => { if (store.get('vibrateKeys', '1') === '1') navigator.vibrate?.(8); };
+// Teclas que manda la tarjeta de permiso del chat: igual que las teclas 1/2/3.
+function pressKey(k) {
+  if (!(k in KEYS)) return;
+  vibrate();
+  sendInput(KEYS[k]);
+  if (/^[123]$/.test(k) && sessionView === 'chat') setTimeout(refresh, 600);
+}
+// «Parar» en el celular: hay que mantenerlo HOLD_MS (la tecla se llena); un toque corto solo avisa.
+// En escritorio Ctrl+C sigue siendo un clic normal.
+const HOLD_MS = 600;
+let holdTimer = null, tipTimer = null;
+function startHold(b) {
+  b.classList.add('holding');
+  holdTimer = setTimeout(() => {
+    holdTimer = null;
+    b.classList.remove('holding'); b.classList.add('fired');
+    navigator.vibrate?.(30);
+    sendInput(KEYS.ctrlc);
+    setTimeout(() => b.classList.remove('fired'), 250);
+  }, HOLD_MS);
+}
+function endHold() {
+  const b = $('#keys [data-k="ctrlc"]');
+  if (!b.classList.contains('holding')) return;
+  b.classList.remove('holding');
+  if (!holdTimer) return;
+  clearTimeout(holdTimer); holdTimer = null;
+  const tip = $('#hold-tip');
+  tip.textContent = 'Mantén para detener'; tip.classList.add('on');
+  clearTimeout(tipTimer); tipTimer = setTimeout(() => tip.classList.remove('on'), 1600);
+}
+for (const ev of ['pointerup', 'pointercancel']) window.addEventListener(ev, endHold);
+$('#keys').addEventListener('pointerleave', endHold);
+
 $('#keys').addEventListener('pointerdown', (e) => {
   const b = e.target.closest('button');
   if (!b) return;
   e.preventDefault();
-  if (b.dataset.k in KEYS) sendInput(KEYS[b.dataset.k]);
-  if (b.dataset.k === 'font+' || b.dataset.k === 'font-') {
-    const size = Math.min(Math.max(Number(store.get('fontSize', 12)) + (b.dataset.k === 'font+' ? 1 : -1), 8), 20);
-    store.set('fontSize', size);
-    for (const t of tiles) { t.term.options.fontSize = size; t.resize(); }
-  }
+  if (b.dataset.k === 'ctrlc' && !DESK.matches) { vibrate(); startHold(b); return; }
+  pressKey(b.dataset.k);
+  if (b.dataset.k === 'font+' || b.dataset.k === 'font-') setFont(b.dataset.k === 'font+' ? 1 : -1);
+  if (b.dataset.k === 'more') { const full = $('#keys').classList.toggle('full'); b.setAttribute('aria-pressed', String(full)); }
 });
-$('#keys').insertAdjacentHTML('beforeend', '<button data-k="font-" aria-label="Letra más pequeña" title="Letra más pequeña">A−</button><button data-k="font+" aria-label="Letra más grande" title="Letra más grande">A+</button>');
+
+// Letra de la terminal: A−/A+ y el ajuste comparten el mismo valor.
+const fontSize = () => Math.min(Math.max(Number(store.get('fontSize', DESK.matches ? 13 : 12)) || 12, 8), 20);
+function setFont(delta) {
+  const size = Math.min(Math.max(fontSize() + delta, 8), 20);
+  store.set('fontSize', size);
+  for (const t of tiles) { t.term.options.fontSize = size; t.resize(); }
+  for (const el of document.querySelectorAll('.font-val')) el.textContent = size;
+}
 
 // Prompt: se manda como "pegado" (bracketed paste) para que los saltos de línea no envíen antes de tiempo.
 $('#prompt').addEventListener('submit', (e) => {
@@ -581,6 +780,7 @@ $('#prompt').addEventListener('submit', (e) => {
   if (!text.trim()) { sendInput('\r'); return; }
   sendText(text);
   ta.value = ''; ta.style.height = '';
+  if (sessionView === 'chat') sentToChat(text);
 });
 $('#prompt-text').addEventListener('input', (e) => { const t = e.target; t.style.height = ''; t.style.height = `${t.scrollHeight}px`; });
 const PHYSICAL_KB = matchMedia('(hover: hover) and (pointer: fine)');
@@ -593,7 +793,7 @@ $('#prompt-text').addEventListener('keydown', (e) => {
 // ---------------- ayuda de las teclas ----------------
 // El icono de cada fila se copia del botón real, así la ayuda siempre coincide con la barra.
 const HELP_KEYS = [
-  ['ctrlc', 'Detener', 'Interrumpe lo que esté haciendo Claude o el comando que corre (Ctrl+C). Dos veces seguidas con Claude libre lo cierra.'],
+  ['ctrlc', 'Detener (Parar)', 'Interrumpe lo que esté haciendo Claude o el comando que corre (Ctrl+C). En el celular hay que mantenerla presionada un momento, para no tocarla sin querer. Dos veces seguidas con Claude libre lo cierra.'],
   ['1', 'Opción 1', 'Elige la primera opción cuando Claude pregunta (p. ej. «Sí» al pedir permiso).'],
   ['2', 'Opción 2', 'Elige la segunda opción (p. ej. «Sí, y no volver a preguntar»).'],
   ['3', 'Opción 3', 'Elige la tercera opción (en los permisos suele ser «Sí, y cambiar a modo auto»; «No» es la última: llega con las flechas y Enter, o con Esc).'],
@@ -615,7 +815,8 @@ const HELP_BUTTONS = [
   ['#btn-end', 'Terminar sesión', 'Sale de Claude con /exit. Queda la terminal con el comando para retomar la conversación (--resume). Solo aparece mientras Claude está abierto.'],
   ['#btn-resume', 'Retomar', 'Aparece cuando Claude ya salió: lo vuelve a abrir en la misma conversación (--resume con el ID que mostró al salir).'],
   ['#btn-fresh', 'Nueva', 'Aparece cuando Claude ya salió: lo abre de nuevo con una conversación nueva, con el mismo comando.'],
-  ['#btn-history', 'Historial', 'Muestra toda la conversación como chat, más cómoda de leer.'],
+  ['#view-seg [data-view="chat"]', 'Chat', 'Muestra la conversación como chat, más cómoda de leer; con permiso pendiente, responde desde la tarjeta. «Terminal» vuelve a la terminal.'],
+  ['#btn-split', 'Dividir', 'Solo en computadora: ve hasta 4 pestañas abiertas a la vez. Alt+↑/↓ cambia el foco.'],
   ['#btn-sidebar', 'Ocultar sesiones', 'Solo en computadora: pliega la lista de sesiones para dar más espacio a las terminales. Atajo: Alt+\\.'],
 ];
 const helpRow = (el, name, desc) => {
@@ -625,7 +826,7 @@ const helpRow = (el, name, desc) => {
 };
 $('#btn-help').addEventListener('click', () => {
   $('#help-body').innerHTML = `<h2>Teclas</h2><ul>${HELP_KEYS.map(([k, n, d]) => helpRow($(`#keys [data-k="${k}"]`), n, d)).join('')}</ul>`
-    + `<h2>Otros botones</h2><ul>${HELP_BUTTONS.filter(([s]) => s !== '#btn-sidebar' || DESK.matches).map(([s, n, d]) => helpRow($(s), n, d)).join('')}</ul>`;
+    + `<h2>Otros botones</h2><ul>${HELP_BUTTONS.filter(([s]) => !['#btn-sidebar', '#btn-split'].includes(s) || DESK.matches).map(([s, n, d]) => helpRow($(s), n, d)).join('')}</ul>`;
   $('#help').showModal();
 });
 $('#btn-close-help').addEventListener('click', () => $('#help').close());
@@ -871,7 +1072,9 @@ function fmtCmd(s) {
     str[i] === ' ' && /^-{1,2}[A-Za-z]/.test(str.slice(i + 1)) ? [`${out.trimEnd()} \\\n      `, i] : null)))).join('\n');
 }
 const cmdHtml = (s) => esc(fmtCmd(s)).replace(/^  (&amp;&amp;|\|\||\|) /gm, '  <span class="op">$1</span> ');
-const toolRow = (t) => `<div class="trow">${icon(toolIcon(t.name))}<b>${esc(t.name)}</b>${t.cmd ? `<pre class="cmd">${cmdHtml(t.cmd)}</pre>` : `<span>${esc(t.arg)}</span>`}${t.cmd ? copyBtn.replace('<button', `<button data-copy="${esc(t.cmd)}"`) : ''}</div>`;
+const toolRow = (t) => (t.cmd
+  ? `<div class="trow"><span class="tp">$</span><pre class="cmd">${cmdHtml(t.cmd)}</pre>${copyBtn.replace('<button', `<button data-copy="${esc(t.cmd)}"`)}</div>`
+  : `<div class="trow"><b>${esc(t.name)}</b><span>${esc(t.arg)}</span></div>`);
 const hhmm = (d) => d.toLocaleTimeString('es', { hour: '2-digit', minute: '2-digit' });
 const dayName = (d) => {
   const diff = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(d).setHours(0, 0, 0, 0)) / 864e5);
@@ -885,17 +1088,18 @@ function renderMsg(m, prevDay) {
   const day = d && !isNaN(d) ? d.toDateString() : prevDay;
   const sep = day && day !== prevDay ? `<div class="day"><span>${esc(dayName(d))}</span></div>` : '';
   const time = d && !isNaN(d) ? `<time>${hhmm(d)}</time>` : '';
-  if (m.role === 'user') return [`${sep}<div class="msg user"><div class="bubble">${esc(m.text)}</div>${time}</div>`, day];
+  const who = (nm) => `<span class="who">${nm === 'tú' ? `${time}<span class="nm">tú</span>` : `<span class="nm">${nm}</span>${time}`}</span>`;
+  if (m.role === 'user') return [`${sep}<div class="msg user">${who('tú')}<div class="bubble">${esc(m.text)}</div></div>`, day];
   if (m.role === 'note') {
     const label = m.source === 'compact' ? 'Compactación' : m.source;
     const kb = Math.max(1, Math.round(m.text.length / 1024));
-    return [`${sep}<details class="msg note"><summary>${icon('info')}<b>${esc(label)}</b><span>${esc(m.title)} · ${kb} KB</span>${icon('chevron', 'i chev')}</summary><pre>${esc(m.text)}</pre></details>`, day];
+    return [`${sep}<details class="msg note"><summary><b>${esc(label)}</b><span>${esc(m.title)} · ${kb} KB</span><span class="chev">▾</span></summary><pre>${esc(m.text)}</pre></details>`, day];
   }
   if (m.role === 'files') {
     const isImg = (f) => /\.(png|jpe?g|gif|webp)$/i.test(f);
     const items = m.files.map((f) => (isImg(f) ? thumb(f) : `<span class="file" title="${esc(f)}">${esc(f.split('/').pop())}</span>`)).join('');
     const cap = m.caption || (m.seen ? 'Capturas que revisó' : '');
-    return [`${sep}<div class="msg claude">${icon('sparkle', 'i avatar')}<div class="body">${cap ? `<div class="prose"><p>${esc(cap)}</p></div>` : ''}<div class="thumbs">${items}</div>${time}</div></div>`, day];
+    return [`${sep}<div class="msg claude">${who('claude')}<div class="body">${cap ? `<div class="prose"><p>${esc(cap)}</p></div>` : ''}<div class="thumbs">${items}</div></div></div>`, day];
   }
   if (m.role === 'assistant') {
     // Capturas que Claude nombra por su ruta sin mandarlas con SendUserFile: también como miniaturas.
@@ -905,14 +1109,14 @@ function renderMsg(m, prevDay) {
     if (dir) for (const x of m.text.matchAll(/(?<![\w./~-])[\w.-]+\.(?:png|jpe?g|gif|webp)(?![\w-]|\.\w)/gi)) imgs.push(dir + x[0]);
     const strip0 = [...new Set(imgs)].slice(0, 20);
     const strip = strip0.length ? `<div class="thumbs">${strip0.map(thumb).join('')}</div>` : '';
-    return [`${sep}<div class="msg claude">${icon('sparkle', 'i avatar')}<div class="body"><div class="prose">${md(m.text)}</div>${strip}${time}</div></div>`, day];
+    return [`${sep}<div class="msg claude">${who('claude')}<div class="body"><div class="prose">${md(m.text)}</div>${strip}</div></div>`, day];
   }
   const t = m.tools;
   if (t.length === 1) {
-    return [`${sep}<details class="msg tools one"><summary>${icon(toolIcon(t[0].name))}<b>${esc(t[0].name)}</b><span>${esc(t[0].arg)}</span></summary>${toolRow(t[0])}</details>`, day];
+    return [`${sep}<details class="msg tools one"><summary><b>${esc(t[0].name)}</b><span>${esc(t[0].arg)}</span><span class="chev">▾</span></summary>${toolRow(t[0])}</details>`, day];
   }
-  const names = [...new Set(t.map((x) => x.name))];
-  return [`${sep}<details class="msg tools"><summary>${icon('gear')}<b>${t.length} herramientas</b><span>${esc(names.join(', '))}</span>${icon('chevron', 'i chev')}</summary>${t.map(toolRow).join('')}</details>`, day];
+  const names = t.map((x) => x.name).slice(0, 6).join(' · ') + (t.length > 6 ? ' …' : '');
+  return [`${sep}<details class="msg tools"><summary><b>${t.length} herramientas</b><span>${esc(names)}</span><span class="chev">▾</span></summary>${t.map(toolRow).join('')}</details>`, day];
 }
 
 const PAGE = 300;
@@ -933,15 +1137,51 @@ function renderHistory(prepend) {
     chat.scrollTop += chat.scrollHeight - h0;
   } else {
     chat.innerHTML = more + html;
+    renderPerm();
     chat.scrollTop = chat.scrollHeight;
   }
   linkImages(chat);
 }
 
+// Tarjeta de permiso al final del chat: la pregunta que Claude muestra en la terminal (opciones leídas de la
+// pantalla) y, si es una edición, el diff de la transcripción. Cada botón manda la misma tecla que 1/2/3.
+let chatPending = null;
+const optShort = (o, n) => (!o ? String(n) : /^yes$/i.test(o) ? 'Sí' : /^yes\b/i.test(o) ? 'Siempre' : /^no\b/i.test(o) ? 'No' : o.split(/[\s,(]/)[0]);
+const optLong = (o) => (/^yes$/i.test(o) ? 'Sí' : /^yes, (and )?(allow all|for this session|during this session)/i.test(o) ? 'Sí, toda la sesión'
+  : /^yes, and don.t ask again/i.test(o) ? 'Sí, no volver a preguntar' : /^no\b/i.test(o) ? 'No, explicar' : o.replace(/\s*\((shift\+tab|esc)\)\s*$/i, ''));
+function renderPerm() {
+  const chat = $('#history-chat');
+  chat.querySelector('#perm')?.remove();
+  const s = sessionOf(currentPane);
+  const opts = s?.prompt?.options || [];
+  for (const b of document.querySelectorAll('#keys [data-k] .opt')) {
+    const n = Number(b.parentElement.dataset.k);
+    b.textContent = `\u00a0· ${optShort(opts[n - 1], n)}`;
+  }
+  if (s?.state !== 'waiting' || chat.classList.contains('hidden')) return;
+  const p = chatPending;
+  const base = (f) => String(f).split('/').pop();
+  const ttl = p ? `${p.name}(${esc(p.file ? base(p.file) : (p.cmd || '').slice(0, 60))})` : esc(s.prompt?.tool || 'Permiso');
+  const diff = p?.diff?.length ? `<div class="diff">${p.diff.map((l) => `<div class="${l.t === '-' ? 'del' : 'add'}">${l.t} ${esc(l.s)}</div>`).join('')}</div>`
+    : p?.cmd ? `<div class="diff"><div class="cmd">$ ${esc(p.cmd)}</div></div>` : '';
+  const q = s.prompt?.question ? `<div class="perm-q">${esc(s.prompt.question)}</div>` : '';
+  const btns = (opts.length ? opts : ['Yes', '', 'No']).map((o, i) => (o ? `<button type="button" data-k="${i + 1}" title="${esc(o)}">${i + 1} · ${esc(optLong(o))}</button>` : '')).join('');
+  chat.insertAdjacentHTML('beforeend', `<div class="mi" id="perm"><div class="msg perm"><span class="who">permiso</span><div class="card-perm">
+    <div class="perm-ttl"><span class="only-m">PERMISO · </span>${ttl}</div>${diff || q}
+    <div class="perm-acts">${btns}</div><div class="perm-hint">Responde con ${opts.map((_, i) => i + 1).join(' · ') || '1 · 2 · 3'} abajo</div></div></div></div>`);
+}
+
+const chatCounts = () => ({
+  msgs: histMsgs.filter((m) => m.role === 'user' || m.role === 'assistant').length,
+  tools: histMsgs.reduce((n, m) => n + (m.tools?.length || 0), 0),
+});
+
 const setHideTools = (on) => {
   $('#history-chat').classList.toggle('no-tools', on);
   $('#btn-hide-tools').setAttribute('aria-pressed', String(on));
   $('#btn-hide-tools').title = on ? 'Mostrar herramientas' : 'Ocultar herramientas';
+  $('#btn-hide-tools').textContent = on ? '⚒ mostrar herramientas' : '⚒ ocultar herramientas';
+  if (typeof updateTermInfo === 'function' && lastSessions.length) renderStatus(sessionOf(currentPane));
 };
 setHideTools(store.get('hideTools', '0') === '1');
 $('#btn-hide-tools').addEventListener('click', () => {
@@ -950,13 +1190,15 @@ $('#btn-hide-tools').addEventListener('click', () => {
 });
 $('#history-chat').addEventListener('click', async (e) => {
   if (e.target.closest('#btn-history-more')) { renderHistory(true); return; }
+  const key = e.target.closest('#perm [data-k]');
+  if (key) { pressKey(key.dataset.k); return; }
   const img = e.target.closest('.img-link');
   if (img) { e.preventDefault(); e.stopPropagation(); openImage(img.dataset.img); return; }
   const btn = e.target.closest('.copy-btn');
   if (!btn) return;
   e.preventDefault(); e.stopPropagation();
   const text = btn.dataset.copy ?? btn.parentElement.querySelector('code')?.textContent ?? '';
-  const ok = await copyText(text, $('#history'));
+  const ok = await copyText(text, $('#chat-view'));
   btn.innerHTML = icon(ok ? 'check' : 'x'); btn.classList.toggle('done', ok);
   setTimeout(() => { btn.innerHTML = icon('copy'); btn.classList.remove('done'); }, 1500);
 });
@@ -968,26 +1210,134 @@ $('#history-chat').addEventListener('scroll', (e) => {
 }, { passive: true });
 $('#btn-history-end').addEventListener('click', () => { const c = $('#history-chat'); c.scrollTo({ top: c.scrollHeight, behavior: 'smooth' }); });
 
-$('#btn-history').addEventListener('click', async () => {
+// ---------------- vista Terminal | Chat ----------------
+// El chat es una vista hermana de la terminal (el WebSocket sigue abierto). Se recuerda por dispositivo.
+let sessionView = store.get('sessionView', 'term') === 'chat' ? 'chat' : 'term';
+let chatPane = null, chatBusy = false, chatAt = 0, chatSig = '';
+
+function setView(v, save = true) {
+  if (v === 'chat' && DESK.matches && tiles.length > 1) v = 'term';
+  const changed = v !== sessionView || $('#term-view').dataset.view !== v;
+  sessionView = v;
+  if (save) store.set('sessionView', v);
+  $('#term-view').dataset.view = v;
+  for (const b of $('#view-seg').children) b.setAttribute('aria-pressed', String(b.dataset.view === v));
+  $('#btn-history').classList.toggle('on', v === 'chat' && tiles.length > 0);
+  $('#keys').classList.remove('full');
+  if (v === 'chat') { if (changed || chatPane !== currentPane) loadChat(false); } else {
+    setSearch(false);
+    if (DESK.matches && changed) requestAnimationFrame(() => focused?.term.focus());
+  }
+  if (lastSessions.length) updateTermInfo(); else syncWatch();
+}
+$('#view-seg').addEventListener('click', (e) => { const v = e.target.closest('button')?.dataset.view; if (v) setView(v); });
+$('#btn-history').addEventListener('click', () => {
+  if (!tiles.length) { flash('Abre una sesión para ver su chat'); return; }
+  setView(sessionView === 'chat' ? 'term' : 'chat');
+});
+$('#btn-chat-search').addEventListener('click', () => $('#btn-history-search').click());
+
+async function loadChat(keep) {
+  const pane = currentPane;
+  if (!pane || sessionView !== 'chat') return;
   const pre = $('#history-text'), chat = $('#history-chat');
-  pre.textContent = 'Cargando…'; pre.classList.remove('hidden'); chat.classList.add('hidden');
-  $('#btn-history-end').classList.add('hidden'); $('#history-count').textContent = '';
-  $('#history').showModal();
+  if (!keep || chatPane !== pane) {
+    pre.textContent = 'Cargando…'; pre.classList.remove('hidden'); chat.classList.add('hidden');
+    $('#btn-history-end').classList.add('hidden'); $('#history-count').textContent = '';
+  }
+  if (chatPane !== pane) sentPending = []; // los atenuados son de la sesión anterior
+  chatPane = pane; chatBusy = true; chatAt = Date.now();
+  const s = sessionOf(pane);
+  chatSig = s ? `${s.state}|${s.activity}` : '';
   try {
-    const res = await api(`/api/panes/${encodeURIComponent(currentPane)}/history?format=json`);
+    const res = await api(`/api/panes/${encodeURIComponent(pane)}/history?format=json`);
+    if (pane !== currentPane || sessionView !== 'chat') return;
     if (Array.isArray(res?.messages)) {
-      histMsgs = res.messages; histShown = 0;
-      const n = histMsgs.filter((m) => m.role === 'user' || m.role === 'assistant').length;
-      $('#history-count').textContent = `${n} mensaje${n === 1 ? '' : 's'}`;
+      const away = keep && !chat.classList.contains('hidden') && chat.scrollHeight - chat.scrollTop - chat.clientHeight > 120;
+      const top = chat.scrollTop;
+      histMsgs = res.messages; histShown = 0; chatPending = res.pending || null;
       pre.classList.add('hidden'); chat.classList.remove('hidden');
       renderHistory(false);
+      showSent();
+      if (away) chat.scrollTop = top;
+      const { msgs, tools } = chatCounts();
+      const last = [...histMsgs].reverse().find((m) => m.ts)?.ts;
+      $('#history-count').innerHTML = `${last ? `<b>${esc(dayName(new Date(last)))}</b> · ` : ''}${msgs} mensaje${msgs === 1 ? '' : 's'} · ${tools} herramienta${tools === 1 ? '' : 's'}`;
+      if ($('#history-q').value.trim()) runSearch();
     } else {
+      histMsgs = []; chatPending = null;
       pre.textContent = typeof res === 'string' ? res : res?.text ?? '';
+      pre.classList.remove('hidden'); chat.classList.add('hidden');
       pre.scrollTop = pre.scrollHeight;
     }
-  } catch (err) { pre.textContent = err.message; }
-});
-$('#btn-close-history').addEventListener('click', () => $('#history').close());
+    renderStatus(sessionOf(currentPane));
+  } catch (err) { if (!keep) pre.textContent = err.message; } finally {
+    chatBusy = false;
+    if (chatAgain) { chatAgain = false; loadChat(true); }
+  }
+}
+
+// Mensajes enviados desde el chat que aún no aparecen en la transcripción: se ven al instante (atenuados)
+// y se recarga el chat enseguida, sin esperar al refresco de la lista.
+let sentPending = [], chatAgain = false, sentTimers = [];
+const norm = (t) => t.replace(/\s+/g, ' ').trim();
+function showSent() {
+  const chat = $('#history-chat');
+  chat.querySelectorAll('.mi.sent').forEach((x) => x.remove());
+  if (chat.classList.contains('hidden')) return;
+  const seen = new Set(histMsgs.slice(-30).filter((m) => m.role === 'user').map((m) => norm(m.text)));
+  sentPending = sentPending.filter((x) => !seen.has(norm(x.text)) && Date.now() - x.at < 60000);
+  const html = sentPending.map((x) => `<div class="mi sent"><div class="msg user"><span class="who"><time>${hhmm(new Date(x.at))}</time><span class="nm">tú</span></span><div class="bubble">${esc(x.text)}</div></div></div>`).join('');
+  if (!html) return;
+  const perm = chat.querySelector('#perm');
+  if (perm) perm.insertAdjacentHTML('beforebegin', html); else chat.insertAdjacentHTML('beforeend', html);
+  chat.scrollTop = chat.scrollHeight;
+}
+function sentToChat(text) {
+  sentPending.push({ text, at: Date.now() });
+  showSent();
+  sentTimers.forEach(clearTimeout);
+  // La transcripción se escribe apenas Claude recibe el Enter (~120 ms después del texto).
+  sentTimers = [400, 1200, 2500, 5000].map((ms) => setTimeout(() => {
+    if (!sentPending.length) return;
+    if (chatBusy) chatAgain = true; else loadChat(true);
+  }, ms));
+}
+
+// Avisos del servidor (SSE) mientras el chat está a la vista: llega uno cada vez que Claude escribe en la
+// transcripción y el chat recarga enseguida. El sondeo de abajo queda de respaldo si la conexión se corta.
+let chatWatch = null, chatKick = null, lastListKick = 0;
+function syncWatch() {
+  const want = sessionView === 'chat' && currentPane && !document.hidden && !$('#term-view').classList.contains('hidden') ? currentPane : null;
+  if (chatWatch?.pane === want) return;
+  chatWatch?.es.close(); chatWatch = null;
+  if (!want || typeof EventSource !== 'function') return;
+  const es = new EventSource(`/api/panes/${encodeURIComponent(want)}/watch`);
+  es.onmessage = () => {
+    clearTimeout(chatKick);
+    chatKick = setTimeout(() => {
+      if (chatBusy) chatAgain = true; else loadChat(true);
+      // El estado (y la tarjeta de permiso) vienen de la lista: se pide también, como mucho una vez por segundo.
+      if (Date.now() - lastListKick > 1000) { lastListKick = Date.now(); refresh(); }
+    }, 60);
+  };
+  chatWatch = { pane: want, es };
+}
+document.addEventListener('visibilitychange', syncWatch);
+
+// En cada refresco: si cambió el estado o hubo actividad, recarga el chat (sin mover a quien lee más arriba).
+function chatOnRefresh() {
+  if (sessionView !== 'chat' || !currentPane || chatBusy || document.hidden || $('#term-view').classList.contains('hidden')) return;
+  const s = sessionOf(currentPane);
+  const sig = s ? `${s.state}|${s.activity}` : '';
+  if (sig === chatSig) { if (!$('#history-chat').classList.contains('hidden')) renderPerm(); return; }
+  const stateChanged = sig.split('|')[0] !== chatSig.split('|')[0];
+  if (!stateChanged && Date.now() - chatAt < 2000) return;
+  const c = $('#history-chat');
+  const reading = !c.classList.contains('hidden') && c.scrollHeight - c.scrollTop - c.clientHeight > 120;
+  if (reading && !stateChanged) return;
+  loadChat(true);
+}
 
 // ---------------- búsqueda en el historial ----------------
 // Sin mayúsculas ni tildes: "accion" encuentra "Acción". map[j] = índice en el texto original.
@@ -1066,7 +1416,6 @@ $('#history-q').addEventListener('keydown', (e) => {
 $('#btn-hit-prev').addEventListener('click', () => stepHit(-1));
 $('#btn-hit-next').addEventListener('click', () => stepHit(1));
 $('#btn-hide-tools').addEventListener('click', () => { if ($('#history-q').value.trim()) runSearch(); });
-$('#history').addEventListener('close', () => setSearch(false));
 
 // ---------------- nueva sesión ----------------
 let projects = [];
@@ -1083,7 +1432,32 @@ function pickProject(dir) {
   $('#new-dir-label').classList.toggle('muted', !dir);
   renderFavButton();
   renderProjects();
+  renderNewPreview();
 }
+
+// Pasos de «Nueva sesión»: el número se marca en acento cuando el paso ya está resuelto (o es el actual).
+// La vista previa del comando es solo informativa (el servidor arma el real).
+function renderNewPreview() {
+  const dir = $('#new-dir').value, cmd = $('#new-cmd').value;
+  const base = (($('#new-name').value || (dir ? dir.replace(/\/+$/, '').split('/').pop() : '')).replace(/[^\w.-]/g, '-').slice(0, 40)) || 'claude';
+  const taken = new Set(lastSessions.map((s) => s.session));
+  let name = base;
+  for (let i = 2; taken.has(name); i++) name = `${base}-${i}`;
+  $('#new-name').placeholder = name;
+  $('#step-1').classList.add('on');
+  $('#step-2').classList.toggle('on', Boolean(dir || cmd === TERMINAL));
+  $('#step-3').classList.toggle('on', Boolean($('#new-name').value));
+  const run = cmd === TERMINAL ? '' : ` ${esc(cmd)}${$('#new-name').value ? ` --name ${esc(name)}` : ''}`;
+  $('#new-preview').innerHTML = `<b>$</b> tmux new-session -d -s ${esc(name)} -c ${esc(short(dir) || '~')}${run}`;
+  for (const b of $('#cmd-seg').children) b.setAttribute('aria-pressed', String(b.dataset.v === cmd));
+}
+$('#new-name').addEventListener('input', renderNewPreview);
+$('#cmd-seg').addEventListener('click', (e) => {
+  const v = e.target.closest('button')?.dataset.v;
+  if (!v) return;
+  $('#new-cmd').value = v;
+  $('#new-cmd').dispatchEvent(new Event('change'));
+});
 
 // Favoritos: rutas absolutas guardadas en el servidor (compartidas entre dispositivos).
 let favs = [];
@@ -1213,6 +1587,7 @@ $('#btn-new').addEventListener('click', async () => {
   setMode(favs.length ? 'favs' : 'repos');
   $('#new-search').value = '';
   $('#new-name').value = '';
+  $('#cmd-seg').innerHTML = '';
   pickProject('');
   $('#new').showModal();
   try {
@@ -1224,11 +1599,15 @@ $('#btn-new').addEventListener('click', async () => {
     renderProjects();
     // «Solo terminal» abre un shell sin Claude.
     $('#new-cmd').innerHTML = cmds.map((c) => `<option>${esc(c)}</option>`).join('') + `<option value="${TERMINAL}">Solo terminal (sin Claude)</option>`;
+    $('#cmd-seg').innerHTML = cmds.map((c) => `<button type="button" data-v="${esc(c)}">${esc(c)}</button>`).join('')
+      + `<button type="button" data-v="${TERMINAL}" title="Solo terminal (sin Claude)">shell</button>`;
     $('#new-cmd').value = store.get('cmd', cmds[0]);
     if (!$('#new-cmd').value) $('#new-cmd').value = cmds[0];
     pickProject('');
   } catch {}
 });
+for (const id of ['#btn-rail-new']) $(id).addEventListener('click', () => $('#btn-new').click());
+$('#btn-rail-snippets').addEventListener('click', () => $('#btn-snippets').click());
 $('#btn-cancel-new').addEventListener('click', () => $('#new').close());
 $('#new-form').addEventListener('submit', async (e) => {
   e.preventDefault();
@@ -1253,24 +1632,85 @@ const b64ToBytes = (b64) => {
   return Uint8Array.from(s, (c) => c.charCodeAt(0));
 };
 
-$('#btn-push').addEventListener('click', async () => {
+// Suscripción de este dispositivo (null si no hay soporte o no se activó).
+const pushSub = async () => {
+  if (!('serviceWorker' in navigator) || !('PushManager' in window)) return null;
+  try { return await (await navigator.serviceWorker.ready).pushManager.getSubscription(); } catch { return null; }
+};
+// Refleja el estado real: interruptores de Ajustes y «avisos on/off» al pie de la lista.
+async function syncPush() {
+  const sub = await pushSub();
+  // Sin respuesta del servidor (o un servidor viejo sin /api/push/prefs) manda la suscripción del navegador.
+  let prefs = { subscribed: Boolean(sub), stop: false };
+  if (sub) try { prefs = await api('/api/push/prefs', { method: 'POST', body: JSON.stringify({ endpoint: sub.endpoint }) }); } catch { /* sin servidor */ }
+  // El navegador está suscrito pero el servidor no la tiene (se borró data/): se vuelve a registrar.
+  if (sub && !prefs.subscribed) {
+    try { await api('/api/push/subscribe', { method: 'POST', body: JSON.stringify(sub) }); prefs = { subscribed: true, stop: false }; } catch { /* sigue apagado */ }
+  }
+  $('#btn-push').checked = prefs.subscribed;
+  $('#set-stop').checked = prefs.stop;
+  $('#set-stop').disabled = !prefs.subscribed;
+  $('#push-state').textContent = `avisos ${prefs.subscribed ? 'on' : 'off'}`;
+  $('#push-note').textContent = 'PushManager' in window ? '' : 'Este navegador no soporta push (¿estás en HTTPS?)';
+}
+$('#btn-push').addEventListener('change', async (e) => {
+  const want = e.target.checked;
   try {
     if (!('serviceWorker' in navigator) || !('PushManager' in window)) throw new Error('Este navegador no soporta push (¿estás en HTTPS?)');
-    if (await Notification.requestPermission() !== 'granted') throw new Error('Permiso de notificaciones denegado');
     const reg = await navigator.serviceWorker.ready;
-    const { key } = await api('/api/push/key');
-    const sub = await reg.pushManager.getSubscription() || await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64ToBytes(key) });
-    await api('/api/push/subscribe', { method: 'POST', body: JSON.stringify(sub) });
-    await api('/api/push/test', { method: 'POST', body: '{}' });
-    $('#btn-push').classList.add('on'); $('#btn-push').title = 'Avisos activados';
+    if (want) {
+      if (await Notification.requestPermission() !== 'granted') throw new Error('Permiso de notificaciones denegado');
+      const { key } = await api('/api/push/key');
+      const sub = await reg.pushManager.getSubscription() || await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64ToBytes(key) });
+      await api('/api/push/subscribe', { method: 'POST', body: JSON.stringify(sub) });
+      await api('/api/push/test', { method: 'POST', body: '{}' });
+    } else {
+      // Al darse de baja el servidor la descarta en el siguiente envío (410).
+      await (await reg.pushManager.getSubscription())?.unsubscribe();
+    }
   } catch (err) { alert(err.message); }
+  syncPush();
 });
+$('#set-stop').addEventListener('change', async (e) => {
+  const sub = await pushSub();
+  if (!sub) return syncPush();
+  try { await api('/api/push/prefs', { method: 'POST', body: JSON.stringify({ endpoint: sub.endpoint, stop: e.target.checked }) }); } catch (err) { alert(err.message); }
+  syncPush();
+});
+
+// ---------------- ajustes ----------------
+function openSettings() {
+  $('#set-darkterm').checked = store.get('darkTerm', '1') === '1';
+  $('#set-keys').checked = store.get('showKeys', '1') === '1';
+  $('#set-vibrate').checked = store.get('vibrateKeys', '1') === '1';
+  setFont(0);
+  syncPush();
+  api('/api/config').then((cfg) => {
+    $('#set-config').innerHTML = Object.entries(cfg).map(([k, v]) => `<div class="kv"><span>${esc(k)}</span><b>${esc(v)}</b></div>`).join('');
+  }).catch((err) => { $('#set-config').innerHTML = `<div class="kv"><span>error</span><b>${esc(err.message)}</b></div>`; });
+  $('#settings').showModal();
+}
+for (const id of ['#btn-settings', '#btn-settings-m']) $(id).addEventListener('click', openSettings);
+$('#btn-close-settings').addEventListener('click', () => $('#settings').close());
+$('#theme-seg').addEventListener('click', (e) => { const t = e.target.closest('button')?.dataset.theme; if (t) { store.set('theme', t); applyTheme(); } });
+$('#settings').addEventListener('click', (e) => { const b = e.target.closest('[data-font]'); if (b) setFont(Number(b.dataset.font)); });
+$('#set-darkterm').addEventListener('change', (e) => { store.set('darkTerm', e.target.checked ? '1' : '0'); applyTheme(); });
+const applyKeys = () => $('#term-view').classList.toggle('no-keys', store.get('showKeys', '1') !== '1');
+$('#set-keys').addEventListener('change', (e) => { store.set('showKeys', e.target.checked ? '1' : '0'); applyKeys(); for (const t of tiles) t.resize(); });
+$('#set-vibrate').addEventListener('change', (e) => store.set('vibrateKeys', e.target.checked ? '1' : '0'));
 
 // ---------------- arranque ----------------
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js');
 
+applyTheme();
+applyKeys();
+setFont(0);
+setView(sessionView, false);
+syncPush();
+$('#host-name').textContent = $('#sb-host').textContent = location.hostname;
 api('/api/version').then(({ version, commit }) => {
-  $('#app-version').textContent = `Claude Remote v${version}${commit ? ` · ${commit}` : ''}`;
+  $('#app-version').innerHTML = `<span>claude-remote v${esc(version)}</span><span>${esc(commit || '')}</span>`;
+  $('#sb-ver').textContent = `v${version}`;
 }).catch(() => {});
 
 // La lista se refresca siempre: en escritorio es la barra lateral y en el celular alimenta la hoja de sesiones.
