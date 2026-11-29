@@ -216,7 +216,7 @@ function showList() {
 }
 
 async function openOnLaptop(pane) {
-  try { await api(`/api/panes/${encodeURIComponent(pane)}/open`, { method: 'POST' }); } catch (err) { flash(`No se pudo abrir en la laptop: ${err.message}`); }
+  try { await api(`/api/panes/${encodeURIComponent(pane)}/open`, { method: 'POST' }); } catch (err) { showError(err.message, 'No se pudo abrir en la laptop'); }
   refresh();
 }
 async function closeSession(pane) {
@@ -224,7 +224,7 @@ async function closeSession(pane) {
   const aviso = s?.state === 'term' ? '\n\nEs una terminal: se corta lo que esté corriendo en ella.' : s?.state === 'ended' ? '\n\nClaude ya terminó; solo se cierra el shell que quedó.' : s?.state === 'working' ? '\n\nOjo: está trabajando y se cortará lo que esté haciendo.' : '';
   const guardada = s?.state === 'term' ? '' : 'La conversación queda guardada (ct -- --resume).';
   if (!(await askConfirm({ title: `¿Cerrar ${s?.title || s?.project || 'la sesión'}?`, body: `${s?.target ? `${s.target}\n` : ''}${guardada}${aviso}`.trim(), ok: 'Cerrar', danger: true }))) return;
-  try { await api(`/api/panes/${encodeURIComponent(pane)}`, { method: 'DELETE' }); } catch (err) { flash(`No se pudo cerrar: ${err.message}`); }
+  try { await api(`/api/panes/${encodeURIComponent(pane)}`, { method: 'DELETE' }); } catch (err) { showError(err.message, 'No se pudo cerrar la sesión'); }
   refresh();
 }
 // Responder un permiso desde la lista. 1 y 2 no salen de la lista; «3 · No…» abre la sesión para explicar.
