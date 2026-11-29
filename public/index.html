@@ -137,6 +137,15 @@
     <ul id="switch-list"></ul>
   </dialog>
 
+  <!-- Acciones de una fila de la lista (mantener presionada) -->
+  <dialog id="row-sheet" aria-labelledby="row-sheet-title">
+    <header class="bar">
+      <h1 id="row-sheet-title"></h1>
+      <button class="ghost icon" id="btn-close-row-sheet" aria-label="Cerrar"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button>
+    </header>
+    <div class="acts"></div>
+  </dialog>
+
   <!-- Visor de imágenes (rutas que aparecen en la terminal o el historial) -->
   <dialog id="viewer">
     <header class="bar">

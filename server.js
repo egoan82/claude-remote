@@ -240,7 +240,11 @@ async function route(req, res) {
     const panes = await tmux.listClaudePanes();
     // tone: color de la cuenta según su lugar en CLAUDE_CMDS, para que cada comando tenga uno distinto.
     const tone = (a) => { const i = CLAUDE_CMDS.findIndex((c) => c === (a === 'default' ? 'claude' : `claude-${a}`)); return i < 0 ? 3 : i % 4; };
-    return send(res, 200, panes.map(({ pid, ...s }) => ({ ...s, title: transcript.title(pid), tone: s.account ? tone(s.account) : null })));
+    return send(res, 200, panes.map(({ pid, ...s }) => ({
+      ...s, title: transcript.title(pid), tone: s.account ? tone(s.account) : null,
+      // Libre: la primera oración de la última respuesta de Claude.
+      summary: s.state === 'idle' ? transcript.lastReply(pid) || s.summary : s.summary,
+    })));
   }
 
   if (p === '/api/sessions' && req.method === 'POST') {
@@ -256,6 +260,13 @@ async function route(req, res) {
   const del = p.match(/^\/api\/panes\/(%25\d+|%\d+)$/);
   if (del && req.method === 'DELETE') {
     await tmux.closePane(decodeURIComponent(del[1]));
+    return send(res, 200, { ok: true });
+  }
+
+  // Responder 1/2/3 desde la lista, sin abrir la sesión.
+  const choice = p.match(/^\/api\/panes\/(%25\d+|%\d+)\/choice$/);
+  if (choice && req.method === 'POST') {
+    await tmux.sendChoice(decodeURIComponent(choice[1]), (await readJson(req)).key);
     return send(res, 200, { ok: true });
   }
 

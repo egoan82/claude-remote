@@ -55,7 +55,7 @@ El servidor es un solo proceso de Node.js (sin frameworks ni paso de compilació
 
 | | |
 |---|---|
-| 🗂️ **Lista de sesiones con estado en vivo** | Encuentra cada panel de tmux en cuyo árbol de procesos corre `claude` y lo muestra como una fila compacta: un cuadrito de estado con una etiqueta corta (**ESPERA** te espera, **TRABAJA** trabajando, **AGENTE** espera a un agente en segundo plano, **LIBRE** libre, **FIN** Claude terminó), chips con el destino de tmux y la cuenta, hace cuánto tuvo actividad y una línea de la conversación. Se filtra por **Todas · Atención · Activas · Libres**. En el celular las que esperan respuesta salen primero, y el título de la pestaña dice cuántas hay. Se actualiza cada 3 s. |
+| 🗂️ **Lista de sesiones con estado en vivo** | Encuentra cada panel de tmux en cuyo árbol de procesos corre `claude` y lo muestra como una tarjeta con la cabecera teñida según su estado: **Espera** (te espera, ámbar sólido), **Trabaja**, **Agente** (espera a un agente en segundo plano), **Libre**, **Terminó** (Claude salió) o **Terminal**. Debajo, un resumen limpio de una línea de lo que pasa (la pregunta pendiente, la línea del spinner, la tarea del agente o la primera oración de la última respuesta de Claude) y el target, la cuenta, el modelo, el contexto y la rama. Los permisos se responden desde la lista con **1 · Sí / 2 · Siempre / 3 · No…**; desliza una tarjeta a la izquierda (o mantenla presionada) para *Laptop* / *Cerrar*. La lista se refresca cada 3 s; desliza hacia abajo para recargarla al instante. |
 | 🖥️ **Terminal \| Chat** | Cada sesión tiene dos vistas hermanas. **Terminal** abre la sesión real de tmux en [xterm.js](https://xtermjs.org) por WebSocket (la misma que ves en la computadora, no una copia). **Chat** muestra la misma conversación como un chat legible que se actualiza en vivo. La elección se recuerda en cada dispositivo. |
 | 🛂 **Tarjeta de permiso** | Cuando Claude pide permiso, el chat muestra una tarjeta con la herramienta (p. ej. `Edit(nuxt.config.ts)`), el diff si es una edición o el comando a ejecutar, y los botones **1 · Sí**, **2 · Sí, toda la sesión**, **3 · No, explicar**, que mandan la misma tecla que `1`/`2`/`3`. Las opciones se leen del aviso real en pantalla. |
 | 📊 **Barra de estado** | Modelo, rama de git, % de contexto con una barrita, límites de uso de 5h/7d, costo y modo, que el servidor saca de la statusline de Claude Code en pantalla (los campos que no aparecen se ocultan). En la computadora también muestra el estado de la conexión y el host. |
@@ -226,24 +226,27 @@ Hace falta HTTPS para instalar la PWA y para recibir avisos; por eso pasa por `t
 
 <p align="center"><img src="docs/screenshots/phone-list.png" width="260" alt="Lista de sesiones"></p>
 
-Cada sesión de Claude Code que corre en tmux aparece como una fila:
+Cada sesión de Claude Code que corre en tmux aparece como una tarjeta de tres líneas:
 
-- **Nombre**: el título de `/rename` o el nombre de la carpeta.
-- **Cuadrito de estado + etiqueta**:
-  - **ESPERA** (ámbar): Claude te está esperando (un permiso o una elección). En el celular estas filas salen primero.
-  - **TRABAJA**: Claude está trabajando.
-  - **AGENTE**: Claude terminó su turno y espera a que acabe un agente en segundo plano (si son varios, la etiqueta dice cuántos, p. ej. *3 agentes*).
-  - **LIBRE**: lista para otro prompt.
-  - **FIN**: Claude ya salió.
-- **Chips**: el destino de tmux (`sesión:ventana.panel`) y la cuenta de Claude (según `CLAUDE_CONFIG_DIR`, p. ej. `~/.claude-work` → `work`, o el comando con que se lanzó si Claude ya salió; `shell` para una terminal sola), y luego hace cuánto tuvo actividad y *abierta en la laptop* si una terminal de la computadora la tiene abierta.
-- **Vista previa**: una línea de la conversación.
-- **Filtros**: pestañas con contadores en el celular, **Todas · Atención · Activas · Libres** (Atención = esperan respuesta; Activas = trabajando o esperando agentes); un selector **Todas / Atención / Activas** en la computadora. Se recuerda la elección.
-- **Claude terminó**: si Claude ya salió y solo queda el shell, la fila lo indica y solo ofrece **Cerrar** para quitarla. Si ese shell sigue abierto en una terminal de la laptop (lo que deja `ct`), al cerrarlo también se cierra esa terminal. Nunca aparecen shells con un proceso corriendo, ni shells de tmux abiertos a mano en una terminal.
-- **Terminal**: una terminal sola abierta desde **Nueva** (sin Claude). Ofrece **Abrir en la laptop** (si ninguna terminal la tiene abierta; usa `LAPTOP_TERMINAL`) y **Cerrar**; al cerrarla se corta lo que esté corriendo en ella.
+1. **Cabecera** teñida con el color del estado: un cuadrito de estado, el nombre (el título de `/rename` o el nombre de la carpeta), un ícono de laptop si una terminal de la laptop la tiene abierta, y hace cuánto tuvo actividad. La que te espera tiene la cabecera ámbar sólido y borde ámbar.
+2. **Estado + resumen** en español, sin el texto crudo de la pantalla (se descartan `? for shortcuts`, las opciones numeradas y los bordes de caja):
+   - **Espera**: la pregunta, p. ej. *¿Editar CartSummary.tsx?*. En el celular estas van primero.
+   - **Trabaja**: la línea del spinner de Claude, p. ej. *Testing… · 34s · 1.2k tokens*.
+   - **Agente / N agentes**: el primer agente y su tarea, p. ej. *Explore: Mapping the storage layer*.
+   - **Libre**: la primera oración de la última respuesta de Claude.
+   - **Terminó** (Claude salió): *Toca para retomar o empezar otra*.
+   - **Terminal** (una terminal sola abierta desde **Nueva**, cuadrito hueco): el último `$ comando`.
+3. **Detalles**: el target de tmux (`sesión:ventana.panel`), la cuenta de Claude (de `CLAUDE_CONFIG_DIR`, p. ej. `~/.claude-work` → `work`), el modelo, el % de contexto y la rama de git.
 
-Una sesión de Claude sin terminal abierta (por ejemplo, cerraste la pestaña sin salir de Claude) sigue corriendo en segundo plano y no es un error. Su fila ofrece **Abrir en la laptop** y **Cerrar**; la conversación queda guardada, así que también puedes retomarla después con `ct -- --resume`.
+Una tarjeta que espera un permiso muestra **1 · Sí**, **2 · Siempre** y **3 · No…**: los dos primeros responden desde la lista sin abrir la sesión; **3 · No…** responde y abre la sesión para que expliques.
 
-Toca una fila para abrirla. La lista se actualiza cada 3 segundos mientras está a la vista; desliza hacia abajo para recargarla al instante.
+**Filtros**: en el celular, pestañas con contadores **Todas · Atención · Activas · Libres**; en computadora, un segmento **Todas / Atención / Activas**. La elección se recuerda.
+
+**Acciones** fuera de la tarjeta: en el celular, **desliza la tarjeta a la izquierda** para ver **Laptop** (la abre en una terminal de la laptop si ninguna la tiene abierta; usa `LAPTOP_TERMINAL`) y **Cerrar**, o **mantenla presionada** para una hoja con *Abrir*, *Abrir en la laptop*, *Copiar target* y *Cerrar la sesión*. En computadora, al pasar el cursor la hora se cambia por los botones de laptop y ×. Cerrar pide confirmación; la conversación queda guardada y se retoma con `ct -- --resume`. Una sesión de Claude abierta en una terminal de la laptop no se puede cerrar desde la app, para no cortarle la sesión a nadie.
+
+Una sesión de Claude sin terminal abierta (por ejemplo, cerraste la pestaña sin salir de Claude) sigue corriendo en segundo plano y no es un error.
+
+Toca una tarjeta para abrirla. La lista se actualiza cada 3 segundos mientras está a la vista; desliza hacia abajo para recargarla al instante.
 Sin sesiones aparece un mensaje que explica cómo crear una. Si no hay conexión con el servidor, lo indica un aviso rojo.
 
 ### Sesión nueva ("Nueva")

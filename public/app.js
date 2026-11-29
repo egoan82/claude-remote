@@ -11,7 +11,7 @@ const STATE = { waiting: 'Espera respuesta', working: 'Trabajando', agents: 'Esp
 const SHORT = { waiting: 'Espera', working: 'Trabaja', agents: 'Agente', idle: 'Libre', ended: 'Fin', term: 'Term' };
 const ago = (ms) => {
   const s = Math.max(0, (Date.now() - ms) / 1000);
-  return s < 60 ? 'ahora' : s < 3600 ? `${Math.floor(s / 60)}m` : s < 86400 ? `${Math.floor(s / 3600)}h` : `${Math.floor(s / 86400)}d`;
+  return s < 10 ? 'ahora' : s < 60 ? `${Math.floor(s)} s` : s < 3600 ? `${Math.floor(s / 60)} min` : s < 86400 ? `${Math.floor(s / 3600)} h` : `${Math.floor(s / 86400)} d`;
 };
 // Iconos (trazos estilo Lucide) para las plantillas de abajo.
 const ICON = {
@@ -95,24 +95,45 @@ const FILTERS = {
 };
 let listFilter = FILTERS[store.get('listFilter', 'all')] ? store.get('listFilter', 'all') : 'all';
 
-function rowHtml(s, i) {
-  const preview = (s.preview.filter((l) => l.trim()).slice(-1)[0] || "").trim();
-  const acct = s.account || (s.state === 'term' ? 'shell' : '');
-  const orphan = s.state === 'term'
-    ? `<div class="orphan"><span>Terminal sin Claude${s.attached ? ', abierta también en la laptop' : ''}.</span><div class="acts">${s.attached ? '' : '<button class="open-laptop" type="button">Abrir en la laptop</button>'}<button class="close-pane" type="button">Cerrar</button></div></div>`
-    : s.state === 'ended' ? `<div class="orphan"><span>${s.attached ? 'Claude ya salió; queda el shell abierto en una terminal de la laptop.' : 'Claude ya salió y solo queda el shell.'}</span><div class="acts"><button class="close-pane" type="button">Cerrar</button></div></div>`
-      // Claude abierto sin ninguna terminal de la laptop unida: abrirla ahí o cerrar el panel.
-      : s.attached ? '' : '<div class="orphan"><div class="acts"><button class="open-laptop" type="button">Abrir en la laptop</button><button class="close-pane" type="button">Cerrar</button></div></div>';
+const LAPTOP = '<path d="M18 5a2 2 0 0 1 2 2v8.526a2 2 0 0 0 .212.897l1.068 2.127a1 1 0 0 1-.9 1.45H3.62a1 1 0 0 1-.9-1.45l1.068-2.127A2 2 0 0 0 4 15.526V7a2 2 0 0 1 2-2z"/><path d="M20.054 15.987H3.946"/>';
+const svg = (paths, c = 'i') => `<svg class="${c}" viewBox="0 0 24 24" aria-hidden="true">${paths}</svg>`;
+const ROW_LABEL = { waiting: 'Espera', working: 'Trabaja', idle: 'Libre', ended: 'Terminó', term: 'Terminal' };
+// Acciones de una fila: «Abrir en la laptop» si ninguna terminal la tiene abierta, y «Cerrar» salvo con Claude
+// abierto en una terminal de la laptop (el servidor no lo cierra, para no cortarle la sesión a quien la usa).
+const rowActs = (s) => ({ laptop: !s.attached && s.state !== 'ended', close: !s.attached || s.state === 'term' || s.state === 'ended' });
+
+// Fila v2: 1) estado · nombre · laptop · hora  2) estado en su color + resumen  3) target · cuenta · modelo · ctx · rama
+// y, si espera respuesta, 1 · Sí / 2 · Siempre / 3 · No… para responder sin abrirla.
+function rowHtml(s, i, compact = false) {
+  const st = s.status || {};
+  const label = s.state === 'agents' ? (s.agents > 1 ? `${s.agents} agentes` : 'Agente') : ROW_LABEL[s.state];
+  const l3 = s.state === 'term' ? [s.target, short(s.cwd || '')] : [s.target, s.account, st.model, st.ctxPct != null && `ctx ${st.ctxPct}%`, st.branch];
+  const a = rowActs(s);
+  const opts = s.prompt?.options || [];
+  const replies = s.state === 'waiting' && !compact ? `<div class="replies">${[1, 2, 3].map((n) => {
+    const o = opts[n - 1];
+    if (opts.length && !o) return '';
+    const t = optShort(o || (n === 1 ? 'Yes' : n === 2 ? 'Yes, always' : 'No'), n);
+    return `<button type="button" data-choice="${n}" title="${esc(o || '')}">${n}<span class="sep"> ·</span> ${esc(t)}${n === 3 ? '…' : ''}</button>`;
+  }).join('')}</div>` : '';
+  const lapBtn = (cls) => `<button type="button" class="open-laptop${cls}" title="Abrir en la laptop" aria-label="Abrir en la laptop">${svg(LAPTOP)}${cls ? '<span>Laptop</span>' : ''}</button>`;
+  const closeBtn = (cls) => `<button type="button" class="close-pane${cls}" title="Cerrar la sesión" aria-label="Cerrar la sesión">${svg(ICON.x)}${cls ? '<span>Cerrar</span>' : ''}</button>`;
   return `
-    <li class="card" data-st="${s.state}" data-pane="${esc(s.pane)}"${DESK.matches ? ' draggable="true"' : ''}>
-      <div class="top"><i class="sq"></i><span class="name">${esc(s.title || s.project)}</span><span class="st" title="${STATE[s.state]}">${s.state === 'agents' && s.agents > 1 ? `${s.agents} agentes` : SHORT[s.state]}</span><span class="slot"></span><button type="button" class="split-btn" title="Agregar a la vista dividida${i < 9 ? ` · Alt+${i + 1} la abre` : ''}" aria-label="Agregar a la vista dividida">+</button></div>
-      <div class="meta"><span class="chip" title="${esc(s.cwd)}">${esc(s.target)}</span>${acct ? `<span class="chip" title="Cuenta de Claude">${esc(acct)}</span>` : ''}<span>${s.attached ? 'abierta en la laptop · ' : ''}${ago(s.activity)}</span></div>
-      <pre>${esc(preview)}</pre>
-      ${orphan}
+    <li class="card${compact ? ' compact' : ''}" data-st="${s.state}" data-pane="${esc(s.pane)}"${DESK.matches && !compact ? ' draggable="true"' : ''}>
+      ${compact ? '' : `<div class="row-acts">${a.laptop ? lapBtn(' big') : ''}${a.close ? closeBtn(' big') : ''}</div>`}
+      <div class="row-main">
+        <div class="l1"><i class="sq"></i><span class="name">${esc(s.title || s.project)}</span>${s.attached ? `<span title="Abierta en una terminal de la laptop">${svg(LAPTOP, 'i lap')}</span>` : ''}<span class="when">${ago(s.activity)}</span>${compact ? '' : `<span class="hov">${a.laptop ? lapBtn('') : ''}${a.close ? closeBtn('') : ''}</span><span class="slot"></span><button type="button" class="split-btn" title="Agregar a la vista dividida${i < 9 ? ` · Alt+${i + 1} la abre` : ''}" aria-label="Agregar a la vista dividida">+</button>`}</div>
+        <div class="rbody">
+          <div class="l2"><span class="st">${esc(label)}</span><span class="sum">${esc(s.summary || '')}</span></div>
+          <div class="l3" title="${esc(s.cwd || '')}">${l3.filter(Boolean).map(esc).join(' · ')}</div>
+          ${replies}
+        </div>
+      </div>
     </li>`;
 }
 
 function renderList() {
+  if (rowGesture || $('#sessions .card.swiped')) return; // no borrar una fila abierta o a medio deslizar
   const list = lastSessions;
   const shown = (DESK.matches ? stableOrder(list) : urgentOrder(list));
   const filtered = shown.filter(FILTERS[listFilter]);
@@ -172,22 +193,118 @@ function showList() {
   refresh();
 }
 
-$('#sessions').addEventListener('click', async (e) => {
-  const card = e.target.closest('.card');
-  if (!card) return;
-  if (e.target.closest('.split-btn')) return toggleSplit(card.dataset.pane);
-  const pane = encodeURIComponent(card.dataset.pane);
-  if (e.target.closest('.open-laptop')) {
-    try { await api(`/api/panes/${pane}/open`, { method: 'POST' }); } catch (err) { $('#status').textContent = `No se pudo abrir en la laptop: ${err.message}`; }
-    return refresh();
-  }
-  if (!e.target.closest('.close-pane')) return openPane(card.dataset.pane, true);
-  const s = lastSessions.find((x) => x.pane === card.dataset.pane);
+async function openOnLaptop(pane) {
+  try { await api(`/api/panes/${encodeURIComponent(pane)}/open`, { method: 'POST' }); } catch (err) { flash(`No se pudo abrir en la laptop: ${err.message}`); }
+  refresh();
+}
+async function closeSession(pane) {
+  const s = sessionOf(pane);
   const aviso = s?.state === 'term' ? '\n\nEs una terminal: se corta lo que esté corriendo en ella.' : s?.state === 'ended' ? '\n\nClaude ya terminó; solo se cierra el shell que quedó.' : s?.state === 'working' ? '\n\nOjo: está trabajando y se cortará lo que esté haciendo.' : '';
   const guardada = s?.state === 'term' ? '' : '\nLa conversación queda guardada (ct -- --resume).';
   if (!confirm(`¿Cerrar la sesión ${s?.target || ''}?${guardada}${aviso}`)) return;
-  try { await api(`/api/panes/${encodeURIComponent(card.dataset.pane)}`, { method: 'DELETE' }); } catch (err) { $('#status').textContent = `No se pudo cerrar: ${err.message}`; }
+  try { await api(`/api/panes/${encodeURIComponent(pane)}`, { method: 'DELETE' }); } catch (err) { flash(`No se pudo cerrar: ${err.message}`); }
   refresh();
+}
+// Responder un permiso desde la lista. 1 y 2 no salen de la lista; «3 · No…» abre la sesión para explicar.
+async function answerFromList(pane, key) {
+  vibrate();
+  try { await api(`/api/panes/${encodeURIComponent(pane)}/choice`, { method: 'POST', body: JSON.stringify({ key }) }); } catch (err) { flash(`No se pudo responder: ${err.message}`); return; }
+  if (key === '3') { openPane(pane, true); setTimeout(() => $('#prompt-text').focus(), 300); }
+  setTimeout(refresh, 500);
+}
+
+$('#sessions').addEventListener('click', (e) => {
+  const card = e.target.closest('.card');
+  if (!card) return;
+  if (suppressRowClick) { suppressRowClick = false; return; }
+  const open = $('#sessions .card.swiped');
+  if (open && !e.target.closest('.row-acts')) { closeSwipe(); return; } // tocar con una fila abierta solo la cierra
+  const pane = card.dataset.pane;
+  if (e.target.closest('.split-btn')) return toggleSplit(pane);
+  const choice = e.target.closest('[data-choice]');
+  if (choice) return answerFromList(pane, choice.dataset.choice);
+  if (e.target.closest('.open-laptop')) { closeSwipe(); return openOnLaptop(pane); }
+  if (e.target.closest('.close-pane')) { closeSwipe(); return closeSession(pane); }
+  openPane(pane, true);
+});
+
+// Celular: deslizar una fila a la izquierda deja ver Laptop/Cerrar; mantenerla presionada 500 ms abre la hoja de acciones.
+let rowGesture = null, suppressRowClick = false;
+function closeSwipe() {
+  for (const c of document.querySelectorAll('#sessions .card.swiped')) { c.classList.remove('swiped'); c.querySelector('.row-main').style.transform = ''; }
+}
+$('#sessions').addEventListener('pointerdown', (e) => {
+  if (DESK.matches || e.pointerType === 'mouse' || e.button) return;
+  const card = e.target.closest('.card');
+  if (!card || e.target.closest('button')) return;
+  const acts = card.querySelector('.row-acts');
+  const width = acts ? acts.offsetWidth : 0;
+  const g = rowGesture = { card, x: e.clientX, y: e.clientY, width, base: card.classList.contains('swiped') ? -width : 0, moving: false };
+  g.hold = setTimeout(() => {
+    if (rowGesture !== g || g.moving) return;
+    rowGesture = null; suppressRowClick = true;
+    navigator.vibrate?.(15);
+    openRowSheet(card.dataset.pane);
+  }, 500);
+});
+$('#sessions').addEventListener('pointermove', (e) => {
+  const g = rowGesture;
+  if (!g) return;
+  const dx = e.clientX - g.x, dy = e.clientY - g.y;
+  if (!g.moving) {
+    if (Math.abs(dy) > 10 && Math.abs(dy) > Math.abs(dx)) { clearTimeout(g.hold); rowGesture = null; return; } // es scroll
+    if (Math.abs(dx) < 10 || !g.width) return;
+    g.moving = true; clearTimeout(g.hold);
+    if (!g.card.classList.contains('swiped')) closeSwipe();
+    g.card.classList.add('dragx');
+  }
+  const x = Math.min(0, Math.max(-g.width, g.base + dx));
+  g.card.querySelector('.row-main').style.transform = `translateX(${x}px)`;
+  g.last = x;
+});
+function endRowGesture() {
+  const g = rowGesture;
+  rowGesture = null;
+  if (!g) return;
+  clearTimeout(g.hold);
+  if (!g.moving) return;
+  suppressRowClick = true; setTimeout(() => { suppressRowClick = false; }, 350);
+  g.card.classList.remove('dragx');
+  const open = g.last < -g.width / 2;
+  g.card.classList.toggle('swiped', open);
+  g.card.querySelector('.row-main').style.transform = open ? `translateX(${-g.width}px)` : '';
+}
+$('#sessions').addEventListener('pointerup', endRowGesture);
+$('#sessions').addEventListener('pointercancel', endRowGesture);
+// Tocar fuera de la lista cierra la fila abierta.
+document.addEventListener('pointerdown', (e) => { if (!e.target.closest('#sessions .card.swiped')) closeSwipe(); });
+
+// Hoja de acciones de una fila: abrir, laptop, retomar (si Claude terminó), copiar target y cerrar.
+let sheetPane = null;
+function openRowSheet(pane) {
+  const s = sessionOf(pane);
+  if (!s) return;
+  sheetPane = pane;
+  const a = rowActs(s);
+  $('#row-sheet-title').textContent = s.title || s.project;
+  $('#row-sheet .acts').innerHTML = [
+    `<button type="button" data-act="open">${s.state === 'ended' ? 'Retomar o empezar otra' : 'Abrir'}</button>`,
+    a.laptop ? '<button type="button" data-act="laptop">Abrir en la laptop</button>' : '',
+    `<button type="button" data-act="copy">Copiar target <span class="muted">${esc(s.target)}</span></button>`,
+    a.close ? '<button type="button" data-act="close" class="danger">Cerrar la sesión</button>' : '',
+  ].join('');
+  $('#row-sheet').showModal();
+}
+$('#row-sheet').addEventListener('click', async (e) => {
+  if (e.target === e.currentTarget || e.target.closest('#btn-close-row-sheet')) { $('#row-sheet').close(); return; }
+  const act = e.target.closest('[data-act]')?.dataset.act;
+  if (!act) return;
+  $('#row-sheet').close();
+  const s = sessionOf(sheetPane);
+  if (act === 'open') openPane(sheetPane, true);
+  if (act === 'laptop') openOnLaptop(sheetPane);
+  if (act === 'close') closeSession(sheetPane);
+  if (act === 'copy' && s) flash(await copyText(s.target, document.body) ? `Copiado: ${s.target}` : 'No se pudo copiar');
 });
 
 // ---------------- terminal ----------------
@@ -610,11 +727,7 @@ $('#btn-back').addEventListener('click', () => (history.state?.pane ? history.ba
 
 // Hoja de sesiones (celular): tocar el título de la terminal muestra las demás para saltar sin volver a la lista.
 function renderSwitcher() {
-  $('#switch-list').innerHTML = stableOrder(lastSessions).map((s) => `
-    <li class="card compact" data-st="${s.state}" data-pane="${esc(s.pane)}">
-      <div class="top"><i class="sq"></i><span class="name">${esc(shortName(s))}</span><span class="st">${SHORT[s.state]}</span></div>
-      <div class="meta"><span class="chip">${esc(s.target)}</span>${s.account ? `<span class="chip">${esc(s.account)}</span>` : ''}<span>${ago(s.activity)}</span></div>
-    </li>`).join('') || '<li class="empty">No hay otras sesiones</li>';
+  $('#switch-list').innerHTML = stableOrder(lastSessions).map((s) => rowHtml(s, 0, true)).join('') || '<li class="empty">No hay otras sesiones</li>';
   updateTermInfo();
 }
 $('#btn-switch').addEventListener('click', () => { if (DESK.matches) return; renderSwitcher(); $('#switcher').showModal(); });

@@ -32,19 +32,24 @@ const now = Date.now();
 const SESSIONS = [
   { pane: '%1', session: 'acme-shop', account: 'work', tone: 0, target: 'acme-shop:0.0', project: 'acme-shop', title: 'checkout-redesign', cwd: '/home/dev/projects/acme-shop', state: 'waiting', attached: true, activity: now,
     preview: ['Do you want to make this edit to CartSummary.tsx?', '❯ 1. Yes', '  2. Yes, allow all edits during this session', '  3. No, and tell Claude what to do differently'],
+    summary: '¿Editar CartSummary.tsx?',
     status: { model: 'Opus 4.5', branch: 'feat/sticky-cart', ctxPct: 42, limit5h: 18, limit7d: 31, cost: '$1.84' },
     prompt: { question: 'Do you want to make this edit to CartSummary.tsx?', tool: 'Edit',
       options: ['Yes', 'Yes, allow all edits during this session (shift+tab)', 'No, and tell Claude what to do differently (esc)'] } },
   { pane: '%2', session: 'blog-engine', account: 'personal', tone: 1, target: 'blog-engine:0.0', project: 'blog-engine', title: '', cwd: '/home/dev/projects/blog-engine', state: 'working', attached: false, activity: now - 1000,
     preview: ['● Running the test suite after adding pagination…', '✻ Testing… (34s · ↓ 1.2k tokens · esc to interrupt)'],
+    summary: 'Testing… · 34s · 1.2k tokens',
     status: { model: 'Sonnet 4.5', branch: 'feat/cursor-pagination', ctxPct: 67, limit5h: 54, limit7d: 22, cost: '$0.92', mode: 'accept edits on' } },
   { pane: '%5', session: 'mobile-app', account: 'personal', tone: 1, target: 'mobile-app:0.0', project: 'mobile-app', title: 'offline-sync', cwd: '/home/dev/projects/mobile-app', state: 'agents', agents: 2, attached: true, activity: now - 1500,
     preview: ['✻ Waiting for 2 background agents to finish', '  ◯ general-purpose  Writing offline sync tests   2m 10s · ↓ 18.4k tokens', '  ◯ Explore  Mapping the storage layer   48s · ↓ 6.1k tokens'],
+    summary: 'general-purpose: Writing offline sync tests',
     status: { model: 'Sonnet 4.5', branch: 'offline-sync', ctxPct: 23, limit5h: 54, cost: '$0.41' } },
   { pane: '%3', session: 'data-pipeline', account: 'work', tone: 0, target: 'data-pipeline:0.0', project: 'data-pipeline', title: '', cwd: '/home/dev/code/data-pipeline', state: 'idle', attached: true, activity: now - 2000,
     preview: ['● Done. The nightly job now retries failed batches.', '>', '  ? for shortcuts'],
+    summary: 'Done. The nightly job now retries failed batches.',
     status: { model: 'Opus 4.5', branch: 'main', ctxPct: 12, limit5h: 18, cost: '$0.27' } },
   { pane: '%4', session: 'infra-terraform', account: null, tone: null, target: 'infra-terraform:0.0', project: 'infra-terraform', title: '', cwd: '/home/dev/code/infra-terraform', state: 'term', attached: false, activity: now - 3000,
+    summary: '$ terraform plan',
     preview: ['dev@laptop:~/code/infra-terraform$ terraform plan', 'Plan: 2 to add, 1 to change, 0 to destroy.', 'dev@laptop:~/code/infra-terraform$'] },
 ];
 const PROJECTS = ['acme-shop', 'blog-engine', 'data-pipeline', 'design-system', 'dotfiles', 'infra-terraform', 'mobile-app']
@@ -246,7 +251,7 @@ await shot('phone-chat', { act: (p) => openChat(p) });
 await shot('phone-snippets', { act: async (p) => { await openTerm(p); await p.click('#btn-snippets'); await p.waitForSelector('#snippet-list li[data-id]'); } });
 await shot('phone-settings', { act: async (p) => { await p.click('#btn-settings-m'); await p.waitForSelector('#set-config .kv'); } });
 await shot('phone-help', { act: async (p) => { await p.click('#btn-settings-m'); await p.click('#btn-help'); await p.waitForSelector('#help-body li'); } });
-const ENDED = SESSIONS.map((s) => (s.pane === '%3' ? { ...s, state: 'ended', status: undefined, preview: ['Resume this session with:', `claude --resume ${RESUME_ID}`, 'dev@laptop:~/code/data-pipeline$'] } : s));
+const ENDED = SESSIONS.map((s) => (s.pane === '%3' ? { ...s, state: 'ended', status: undefined, summary: 'Toca para retomar o empezar otra', preview: ['Resume this session with:', `claude --resume ${RESUME_ID}`, 'dev@laptop:~/code/data-pipeline$'] } : s));
 await shot('phone-viewer', { act: async (p) => { await openChat(p, { pane: '%2' }); await p.waitForTimeout(400); await p.click('#history-chat .thumb'); await p.waitForFunction(() => document.querySelector('#viewer-img').naturalWidth > 0); } });
 await shot('phone-ended', { sessions: ENDED, term: TERM_ENDED, act: async (p) => { await p.click('.card[data-pane="%3"]'); await p.waitForSelector('#relaunch:not(.hidden)'); await p.waitForTimeout(600); } });
 await shot('phone-switcher', { act: async (p) => { await openTerm(p, '%2'); await p.click('#btn-switch'); await p.waitForSelector('#switch-list li'); } });
