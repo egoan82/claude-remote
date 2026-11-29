@@ -137,6 +137,15 @@
     <ul id="switch-list"></ul>
   </dialog>
 
+  <!-- Confirmaciones y avisos de la app (en lugar de confirm()/alert() del navegador) -->
+  <dialog id="confirm" aria-labelledby="confirm-title" aria-describedby="confirm-body">
+    <form method="dialog">
+      <h2 id="confirm-title"></h2>
+      <p id="confirm-body"></p>
+      <div class="row"><button value="cancel" class="ghost" id="confirm-cancel">Cancelar</button><button value="ok" class="primary" id="confirm-ok">Aceptar</button></div>
+    </form>
+  </dialog>
+
   <!-- Acciones de una fila de la lista (mantener presionada) -->
   <dialog id="row-sheet" aria-labelledby="row-sheet-title">
     <header class="bar">

@@ -385,6 +385,17 @@ dialog[open] { animation: rise .16s ease-out; }
 dialog .bar { background: var(--surface); padding: 6px 8px 6px 18px; }
 dialog .bar h1 { font-size: 18px; }
 
+/* Confirmaciones y avisos (en lugar de confirm()/alert() del navegador). */
+#confirm { width: min(400px, calc(100vw - 32px)); }
+#confirm form { display: grid; gap: 10px; padding: 18px 18px 14px; }
+#confirm h2 { margin: 0; font: 600 16.5px/1.35 var(--font); }
+#confirm p { margin: 0; font: 14px/1.5 var(--font); color: var(--muted); white-space: pre-line; overflow-wrap: anywhere; }
+#confirm .row { padding-top: 6px; }
+#confirm .row button { min-width: 0; min-height: 44px; padding: 0 16px; font: 600 14px var(--font); border-radius: 7px; }
+#confirm .row .ghost { color: var(--text); }
+button.primary.danger { background: var(--danger); border-color: var(--danger); color: #fff; }
+@media (min-width: 1024px) { #confirm .row button { min-height: 36px; } }
+
 /* Pantallas completas en el celular: nueva sesión, ajustes, visor. */
 #new, #settings, #viewer, #help {
   position: fixed; inset: 0; width: 100vw; max-width: none; height: 100vh; height: 100dvh; max-height: none; margin: 0;

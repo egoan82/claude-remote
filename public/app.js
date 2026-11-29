@@ -48,6 +48,28 @@ const ICON = {
 const icon = (n, c = 'i') => `<svg class="${c}" viewBox="0 0 24 24" aria-hidden="true">${ICON[n]}</svg>`;
 const store = { get: (k, d) => { try { return localStorage.getItem(k) ?? d; } catch { return d; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch {} } };
 
+// ---------------- confirmaciones y avisos ----------------
+// Diálogo propio en lugar de confirm()/alert() del navegador. askConfirm devuelve true solo si se pulsa la acción;
+// Esc, tocar fuera o «Cancelar» devuelven false. Con danger la acción va en rojo y el foco queda en «Cancelar».
+function askConfirm({ title, body = '', ok = 'Aceptar', cancel = 'Cancelar', danger = false }) {
+  return new Promise((resolve) => {
+    const d = $('#confirm'), okb = $('#confirm-ok'), cb = $('#confirm-cancel');
+    $('#confirm-title').textContent = title;
+    $('#confirm-body').textContent = body;
+    $('#confirm-body').hidden = !body;
+    okb.textContent = ok;
+    okb.classList.toggle('danger', danger);
+    cb.textContent = cancel || '';
+    cb.hidden = !cancel;
+    d.returnValue = '';
+    d.addEventListener('close', () => resolve(d.returnValue === 'ok'), { once: true });
+    d.showModal();
+    (danger && cancel ? cb : okb).focus();
+  });
+}
+const showError = (body, title = 'No se pudo completar') => askConfirm({ title, body, ok: 'Entendido', cancel: null });
+$('#confirm').addEventListener('click', (e) => { if (e.target === e.currentTarget) e.currentTarget.close(); }); // tocar fuera = cancelar
+
 // ---------------- tema ----------------
 // theme: 'auto' (sigue al sistema) | 'light' | 'dark'. darkTerm: la terminal sigue oscura con el tema claro.
 const DARK_OS = matchMedia('(prefers-color-scheme: dark)');
@@ -200,8 +222,8 @@ async function openOnLaptop(pane) {
 async function closeSession(pane) {
   const s = sessionOf(pane);
   const aviso = s?.state === 'term' ? '\n\nEs una terminal: se corta lo que esté corriendo en ella.' : s?.state === 'ended' ? '\n\nClaude ya terminó; solo se cierra el shell que quedó.' : s?.state === 'working' ? '\n\nOjo: está trabajando y se cortará lo que esté haciendo.' : '';
-  const guardada = s?.state === 'term' ? '' : '\nLa conversación queda guardada (ct -- --resume).';
-  if (!confirm(`¿Cerrar la sesión ${s?.target || ''}?${guardada}${aviso}`)) return;
+  const guardada = s?.state === 'term' ? '' : 'La conversación queda guardada (ct -- --resume).';
+  if (!(await askConfirm({ title: `¿Cerrar ${s?.title || s?.project || 'la sesión'}?`, body: `${s?.target ? `${s.target}\n` : ''}${guardada}${aviso}`.trim(), ok: 'Cerrar', danger: true }))) return;
   try { await api(`/api/panes/${encodeURIComponent(pane)}`, { method: 'DELETE' }); } catch (err) { flash(`No se pudo cerrar: ${err.message}`); }
   refresh();
 }
@@ -741,11 +763,11 @@ $('#switcher').addEventListener('click', (e) => {
 });
 
 // Terminar: escribe /exit en Claude, como hacerlo a mano. Claude muestra cómo retomar la conversación y queda la terminal.
-$('#btn-end').addEventListener('click', () => {
+$('#btn-end').addEventListener('click', async () => {
   const s = lastSessions.find((x) => x.pane === currentPane);
   const busy = s?.state === 'working' || s?.state === 'waiting' || s?.state === 'agents';
   const aviso = busy ? '\n\nOjo: se cancela lo que esté haciendo o preguntando.' : '';
-  if (!confirm(`¿Salir de Claude (/exit)?\nQueda la terminal con el comando para retomar la conversación.${aviso}`)) return;
+  if (!(await askConfirm({ title: '¿Terminar la sesión de Claude?', body: `Se envía /exit. Queda la terminal con el comando para retomar la conversación.${aviso}`, ok: 'Terminar', danger: true }))) return;
   // Esc cancela lo que esté en curso; Ctrl+U borra lo que haya en la caja de Claude.
   if (busy) sendInput('\x1b');
   setTimeout(() => { sendInput('\x15'); sendText('/exit'); $('#btn-end').classList.add('hidden'); $('#prompt-text').placeholder = 'Escribe un comando…'; setView('term'); }, busy ? 400 : 0);
@@ -996,8 +1018,8 @@ $('#snippet-list').addEventListener('click', async (e) => {
   if (!x) return;
   if (e.target.closest('.snip-edit')) { editSnippet(x); $('#snippet-text').focus(); return; }
   if (e.target.closest('.snip-del')) {
-    if (!confirm(`¿Borrar «${x.name || x.text.slice(0, 40)}»?`)) return;
-    try { await api(`/api/snippets/${encodeURIComponent(x.id)}`, { method: 'DELETE' }); } catch (err) { alert(err.message); return; }
+    if (!(await askConfirm({ title: `¿Borrar «${x.name || x.text.slice(0, 40)}»?`, body: 'Se quita de los comandos guardados en la laptop.', ok: 'Borrar', danger: true }))) return;
+    try { await api(`/api/snippets/${encodeURIComponent(x.id)}`, { method: 'DELETE' }); } catch (err) { showError(err.message); return; }
     snippetItems = snippetItems.filter((s) => s.id !== x.id);
     if ($('#snippet-id').value === x.id) editSnippet(null);
     renderSnippets();
@@ -1020,7 +1042,7 @@ $('#snippet-form').addEventListener('submit', async (e) => {
     if (i >= 0) snippetItems[i] = saved; else snippetItems.push(saved);
     editSnippet(null);
     renderSnippets();
-  } catch (err) { alert(err.message); }
+  } catch (err) { showError(err.message); }
 });
 
 // Imagen: se sube a la laptop y su ruta se pega en Claude, que la adjunta como [Image #N].
@@ -1048,7 +1070,7 @@ async function uploadImage(file) {
     const { path } = await api('/api/upload', { method: 'POST', body: blob, headers: { 'content-type': blob.type } });
     sendInput(`\x1b[200~${path} \x1b[201~`);
   } catch (err) {
-    alert(`No se pudo subir la imagen: ${err.message}`);
+    showError(err.message, 'No se pudo subir la imagen');
   } finally { btn.disabled = false; btn.classList.remove('busy'); }
 }
 $('#image-file').addEventListener('change', (e) => {
@@ -1765,7 +1787,7 @@ $('#new-form').addEventListener('submit', async (e) => {
     if (picked) store.set('recentDirs', JSON.stringify([dir, ...recentDirs().filter((d) => d !== dir)].slice(0, 5)));
     $('#new').close();
     setTimeout(refresh, 800); // da tiempo a que arranque claude
-  } catch (err) { alert(err.message); }
+  } catch (err) { showError(err.message); }
 });
 
 // ---------------- notificaciones ----------------
@@ -1810,13 +1832,13 @@ $('#btn-push').addEventListener('change', async (e) => {
       // Al darse de baja el servidor la descarta en el siguiente envío (410).
       await (await reg.pushManager.getSubscription())?.unsubscribe();
     }
-  } catch (err) { alert(err.message); }
+  } catch (err) { showError(err.message); }
   syncPush();
 });
 $('#set-stop').addEventListener('change', async (e) => {
   const sub = await pushSub();
   if (!sub) return syncPush();
-  try { await api('/api/push/prefs', { method: 'POST', body: JSON.stringify({ endpoint: sub.endpoint, stop: e.target.checked }) }); } catch (err) { alert(err.message); }
+  try { await api('/api/push/prefs', { method: 'POST', body: JSON.stringify({ endpoint: sub.endpoint, stop: e.target.checked }) }); } catch (err) { showError(err.message); }
   syncPush();
 });
 
