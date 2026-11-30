@@ -203,6 +203,9 @@ kbd { font: 600 12px var(--mono); background: var(--surface2); border: 1px solid
 #history-text { flex: 1; overflow: auto; margin: 0; padding: 14px 18px; font: 12.5px/1.55 var(--mono); color: var(--term-text); white-space: pre-wrap; word-break: break-word; background: var(--term); }
 #history-chat { flex: 1; overflow-y: auto; overscroll-behavior: contain; padding: 16px 14px 24px; display: flex; flex-direction: column; gap: 14px; }
 #history-chat::before { content: ""; flex: 1 0 0; } /* anclado abajo */
+#history-chat .chat-empty { margin: auto; }
+#history-chat:has(> .chat-empty:only-child)::before { display: none; }
+#history-chat .chat-empty:not(:only-child) { display: none; } /* ya hay un envío, un permiso o Claude trabajando */
 #btn-history-end { position: absolute; right: 16px; bottom: 16px; z-index: 2; min-height: 34px; padding: 0 12px; font: 600 12px var(--mono); background: var(--surface); border-color: var(--line); box-shadow: var(--shadow); }
 #btn-history-end .i { width: 16px; height: 16px; color: var(--accent); }
 .msg.hit-cur { outline: 2px solid var(--accent); outline-offset: 4px; border-radius: 4px; }

@@ -1271,7 +1271,7 @@ function renderHistory(prepend) {
     chat.insertAdjacentHTML('afterbegin', more + html);
     chat.scrollTop += chat.scrollHeight - h0;
   } else {
-    chat.innerHTML = more + html;
+    chat.innerHTML = more + html || `<div class="empty chat-empty"><span class="logo big" aria-hidden="true">&gt;_</span><strong>Sesión nueva</strong><span>Escribe abajo para empezar la conversación.</span></div>`;
     renderPerm();
     chat.scrollTop = chat.scrollHeight;
   }
@@ -1374,7 +1374,7 @@ $('#btn-history-end').addEventListener('click', () => { const c = $('#history-ch
 // ---------------- vista Terminal | Chat ----------------
 // El chat es una vista hermana de la terminal (el WebSocket sigue abierto). Se recuerda por dispositivo.
 let sessionView = store.get('sessionView', 'term') === 'chat' ? 'chat' : 'term';
-let chatPane = null, chatBusy = false, chatAt = 0, chatSig = '';
+let chatPane = null, chatBusy = false, chatAt = 0, chatSig = '', chatStarting = false;
 
 function setView(v, save = true) {
   if (v === 'chat' && DESK.matches && tiles.length > 1) v = 'term';
@@ -1416,6 +1416,7 @@ async function loadChat(keep) {
     if (Array.isArray(res?.messages)) {
       const away = keep && !chat.classList.contains('hidden') && chat.scrollHeight - chat.scrollTop - chat.clientHeight > 120;
       const top = chat.scrollTop;
+      chatStarting = false;
       histMsgs = res.messages; histShown = 0; chatPending = res.pending || null;
       pre.classList.add('hidden'); chat.classList.remove('hidden');
       renderHistory(false);
@@ -1427,6 +1428,7 @@ async function loadChat(keep) {
       if ($('#history-q').value.trim()) runSearch();
     } else {
       histMsgs = []; chatPending = null;
+      chatStarting = Boolean(res?.starting); // Claude aún no crea su sesión: se vuelve a pedir en cada refresco
       pre.textContent = typeof res === 'string' ? res : res?.text ?? '';
       pre.classList.remove('hidden'); chat.classList.add('hidden');
       pre.scrollTop = pre.scrollHeight;
@@ -1494,7 +1496,7 @@ function chatOnRefresh() {
   if (sessionView !== 'chat' || !currentPane || chatBusy || document.hidden || $('#term-view').classList.contains('hidden')) return;
   const s = sessionOf(currentPane);
   const sig = s ? `${s.state}|${s.activity}` : '';
-  if (sig === chatSig) { if (!$('#history-chat').classList.contains('hidden')) renderPerm(); return; }
+  if (sig === chatSig && !chatStarting) { if (!$('#history-chat').classList.contains('hidden')) renderPerm(); return; }
   const stateChanged = sig.split('|')[0] !== chatSig.split('|')[0];
   if (!stateChanged && Date.now() - chatAt < 2000) return;
   const c = $('#history-chat');

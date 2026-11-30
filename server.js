@@ -290,7 +290,10 @@ async function route(req, res) {
     const pid = await tmux.claudePid(pane).catch(() => 0);
     if (url.searchParams.get('format') === 'json') {
       const r = transcript.messages(pid, true);
-      return send(res, 200, r ? { messages: r.list, pending: r.pending } : { text: await tmux.history(pane) });
+      if (r) return send(res, 200, { messages: r.list, pending: r.pending });
+      // Sesión recién abierta: aún no hay mensajes. Sin sesión (arrancando, confiar en la carpeta, shell) se ve la pantalla.
+      if (transcript.hasSession(pid)) return send(res, 200, { messages: [], pending: null });
+      return send(res, 200, { text: await tmux.history(pane), starting: Boolean(pid) });
     }
     const text = transcript.render(pid) ?? await tmux.history(pane);
     return send(res, 200, text, 'text/plain; charset=utf-8');
