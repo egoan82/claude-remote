@@ -199,7 +199,7 @@ async function refresh() {
     const gone = tiles.filter((t) => t.born < asked && !list.some((s) => s.pane === t.pane)).map((t) => t.pane);
     if (gone.length) closeGone(gone);
     $('#term-empty strong').textContent = list.length ? 'Elige una sesión' : 'No hay sesiones de Claude en tmux';
-    $('#term-empty span').innerHTML = list.length ? EMPTY_HINT : 'Crea una con “Nueva” o lanza <code>ct</code> en la laptop.';
+    $('#term-empty .hint').innerHTML = list.length ? EMPTY_HINT : 'Crea una con “+” o lanza <code>ct</code> en la laptop.';
     if ($('#switcher').open) renderSwitcher();
     updateTermInfo();
     chatOnRefresh();
@@ -334,7 +334,7 @@ $('#row-sheet').addEventListener('click', async (e) => {
 // hasta MAX_TILES lado a lado (split). La que tiene el foco recibe las teclas, el prompt y las acciones del encabezado.
 const DESK = matchMedia('(min-width: 1024px)');
 const MAX_TILES = 4;
-const EMPTY_HINT = $('#term-empty span').innerHTML;
+const EMPTY_HINT = $('#term-empty .hint').innerHTML;
 let tiles = [], focused = null, currentPane = null;
 let split = []; // paneles elegidos para verse juntos (solo escritorio)
 
