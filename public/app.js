@@ -194,6 +194,9 @@ async function refresh() {
     // Pestañas de sesiones que ya no existen.
     const alive = new Set(list.map((s) => s.pane));
     if (openTabs.some((p) => !alive.has(p))) { openTabs = openTabs.filter((p) => alive.has(p) || tiles.some((t) => t.pane === p && t.born >= asked)); saveTabs(); }
+    // Igual con la vista recordada: tmux reusa los números de panel al reiniciarse.
+    const stale = [...chatPanes].filter((p) => !alive.has(p) && !tiles.some((t) => t.pane === p));
+    if (stale.length) { stale.forEach((p) => chatPanes.delete(p)); saveChatPanes(); }
     // Una terminal cuyo panel ya no existe (se cerró) sale de la vista en vez de reintentar para siempre.
     // Solo las abiertas antes de pedir la lista: una recién creada aún puede no venir en ella.
     const gone = tiles.filter((t) => t.born < asked && !list.some((s) => s.pane === t.pane)).map((t) => t.pane);
@@ -547,7 +550,8 @@ function focusTile(t) {
   if (s?.state === 'ended') loadRelaunch(t.pane);
   updateConn();
   updateTermInfo();
-  if (sessionView === 'chat') loadChat(false);
+  const v = viewOf(t.pane);
+  if (v !== sessionView) setView(v, false); else if (v === 'chat') loadChat(false);
   if (DESK.matches) {
     history.replaceState({ pane: t.pane }, '', `?pane=${encodeURIComponent(t.pane)}`);
     if (document.activeElement !== t.term.textarea && !document.activeElement?.closest('#prompt')) t.term.focus();
@@ -1461,22 +1465,27 @@ $('#history-chat').addEventListener('scroll', (e) => {
 $('#btn-history-end').addEventListener('click', () => { const c = $('#history-chat'); c.scrollTo({ top: c.scrollHeight, behavior: 'smooth' }); });
 
 // ---------------- vista Terminal | Chat ----------------
-// El chat es una vista hermana de la terminal (el WebSocket sigue abierto). Se recuerda por dispositivo.
-let sessionView = store.get('sessionView', 'term') === 'chat' ? 'chat' : 'term';
+// El chat es una vista hermana de la terminal (el WebSocket sigue abierto). Cada sesión recuerda la suya
+// en este dispositivo (solo se guardan las que están en chat); sin elegir, se abre la terminal.
+let chatPanes = new Set();
+try { chatPanes = new Set(JSON.parse(store.get('chatPanes', '[]'))); } catch { /* valor roto */ }
+const saveChatPanes = () => store.set('chatPanes', JSON.stringify([...chatPanes]));
+const viewOf = (pane) => (chatPanes.has(pane) ? 'chat' : 'term');
+let sessionView = 'term';   // la vista de la sesión con el foco
 let chatPane = null, chatBusy = false, chatAt = 0, chatSig = '', chatStarting = false;
 
 function setView(v, save = true) {
-  if (v === 'chat' && DESK.matches && tiles.length > 1) v = 'term';
+  if (v === 'chat' && DESK.matches && tiles.length > 1) { v = 'term'; save = false; }
   const changed = v !== sessionView || $('#term-view').dataset.view !== v;
   sessionView = v;
-  if (save) store.set('sessionView', v);
+  if (save && currentPane) { if (v === 'chat') chatPanes.add(currentPane); else chatPanes.delete(currentPane); saveChatPanes(); }
   $('#term-view').dataset.view = v;
   for (const b of $('#view-seg').children) b.setAttribute('aria-pressed', String(b.dataset.view === v));
   $('#btn-history').classList.toggle('on', v === 'chat' && tiles.length > 0);
   $('#keys').classList.remove('full');
   if (v === 'chat') { if (changed || chatPane !== currentPane) loadChat(false); } else {
     setSearch(false);
-    if (DESK.matches && changed) requestAnimationFrame(() => focused?.term.focus());
+    if (DESK.matches && changed && save) requestAnimationFrame(() => focused?.term.focus());
   }
   if (lastSessions.length) updateTermInfo(); else syncWatch();
 }
