@@ -7,6 +7,7 @@
   --chat: #090b0e;
   --wait: #f5b53d; --work: #ff8a4c; --agent: #a98bff; --free: #4cc38a; --ended: #7d7a76; --danger: #ef5b4f;
   --wait-ink: #2b1a00;
+  --code: #12161b; --hl-kw: #c792ea; --hl-str: #a5d68c; --hl-num: #f5a97f; --hl-fn: #7cc4ff; --hl-var: #e6c384;
   --shadow: 0 24px 60px -20px rgba(0, 0, 0, .8);
   color-scheme: dark;
 }
@@ -16,6 +17,7 @@
   --term: #ffffff; --term-text: #1c242c; --term-muted: #5a6572; --term-accent: #0b8f78;
   --chat: #ffffff;
   --wait: #b7791f; --work: #d9561c; --agent: #6f55dc; --free: #1d9a5c; --ended: #8a8782; --danger: #d23f33;
+  --code: #f4f6f8; --hl-kw: #8b2fb8; --hl-str: #2d7a1f; --hl-num: #b0480f; --hl-fn: #0b62b5; --hl-var: #8a5a00;
   --shadow: 0 24px 60px -24px rgba(16, 21, 27, .35);
   color-scheme: light;
 }
@@ -232,8 +234,8 @@ kbd { font: 600 12px var(--mono); background: var(--surface2); border: 1px solid
 .prose li::marker { color: var(--muted); }
 .prose strong { font-weight: 700; }
 .prose code { font: 12.5px var(--mono); background: var(--surface2); padding: 1px 5px; border-radius: 4px; }
-.prose pre { margin: 0 0 10px; padding: 10px 12px; background: var(--surface); border: 1px solid var(--line); border-radius: 6px; overflow-x: auto; font: 12.5px/1.5 var(--mono); white-space: pre; overflow-wrap: normal; }
-.prose pre code { background: none; padding: 0; font: inherit; }
+.prose pre, .bubble pre { margin: 0 0 10px; padding: 10px 12px; background: var(--code); border: 1px solid var(--line); border-radius: 6px; overflow-x: auto; font: 12.5px/1.5 var(--mono); white-space: pre; overflow-wrap: normal; }
+.prose pre code, .bubble pre code { background: none; padding: 0; font: inherit; }
 .tblwrap { width: fit-content; max-width: 100%; margin: 0 0 10px; overflow-x: auto; border: 1px solid var(--line); border-radius: 6px; }
 .prose table { width: max-content; border-collapse: collapse; font-size: 13.5px; line-height: 1.45; overflow-wrap: normal; }
 .prose th, .prose td { max-width: 26ch; padding: 6px 10px; text-align: left; vertical-align: top; border-bottom: 1px solid var(--line); }
@@ -241,12 +243,27 @@ kbd { font: 600 12px var(--mono); background: var(--surface2); border: 1px solid
 .prose tbody tr:last-child td { border-bottom: 0; }
 .prose th + th, .prose td + td { border-left: 1px solid var(--line); }
 .codewrap { position: relative; }
+.bubble .codewrap { margin: 6px 0; }
+.bubble .codewrap pre { margin: 0; }
 .codewrap pre { padding-right: 44px; }
 .copy-btn { display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 30px; min-height: 30px; padding: 0; flex: 0 0 auto; border: 1px solid var(--line); border-radius: 4px; background: var(--surface2); color: var(--muted); cursor: pointer; }
 .copy-btn .i { width: 15px; height: 15px; }
 .copy-btn.done { color: var(--accent); }
 .codewrap .copy-btn { position: absolute; top: 6px; right: 6px; }
-.prose pre .op, .trow pre.cmd .op { color: var(--accent); font-weight: 600; }
+/* Resaltado de código: clases de highlight.js con los colores del tema. */
+.hljs-comment, .hljs-quote, .hljs-meta { color: var(--muted); }
+.hljs-comment, .hljs-quote { font-style: italic; }
+.hljs-keyword, .hljs-selector-tag, .hljs-literal, .hljs-doctag, .hljs-section { color: var(--hl-kw); }
+.hljs-string, .hljs-regexp, .hljs-char, .hljs-code, .hljs-link { color: var(--hl-str); }
+.hljs-number, .hljs-symbol, .hljs-bullet, .hljs-type, .hljs-title.class_, .hljs-selector-class, .hljs-selector-id { color: var(--hl-num); }
+.hljs-title, .hljs-built_in, .hljs-name { color: var(--hl-fn); }
+.hljs-attr, .hljs-attribute, .hljs-property, .hljs-variable, .hljs-template-variable, .hljs-params .hljs-variable { color: var(--hl-var); }
+.hljs-operator { color: var(--accent); font-weight: 600; }
+.hljs-subst { color: var(--text); }
+.hljs-meta .hljs-keyword { color: var(--hl-kw); } .hljs-meta .hljs-string { color: var(--hl-str); }
+.hljs-addition { color: var(--free); background: color-mix(in oklch, var(--free) 12%, transparent); }
+.hljs-deletion { color: var(--danger); background: color-mix(in oklch, var(--danger) 12%, transparent); }
+.hljs-emphasis { font-style: italic; } .hljs-strong { font-weight: 700; }
 .prose .lnk, #history-chat a[target] { color: var(--accent); text-decoration: underline; text-decoration-color: color-mix(in oklch, var(--accent) 40%, transparent); text-underline-offset: 2px; }
 
 .msg.tools, .msg.note { border: 1px solid var(--line); border-radius: 6px; font-size: 13px; background: var(--chat); }
@@ -260,11 +277,13 @@ kbd { font: 600 12px var(--mono); background: var(--surface2); border: 1px solid
 .msg.tools.one[open] > .trow { display: flex; }
 .msg.tools.one[open] summary > span { visibility: hidden; }
 .trow { display: flex; align-items: flex-start; gap: 8px; padding: 7px 10px; border-top: 1px solid var(--line); font: 12px/1.45 var(--mono); }
-.trow .tp { flex: 0 0 auto; color: var(--accent); }
-.trow b { flex: 0 0 auto; font-weight: 600; }
-.trow span { flex: 1; min-width: 0; color: var(--muted); overflow-wrap: anywhere; white-space: pre-wrap; }
-.trow pre.cmd { flex: 1; min-width: 0; margin: 0; font: 12px/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
-.trow .copy-btn { margin: -4px -2px -4px 0; }
+.trow > .tp { flex: 0 0 auto; color: var(--accent); }
+.trow > b { flex: 0 0 auto; font-weight: 600; }
+.trow > span { flex: 1; min-width: 0; color: var(--muted); overflow-wrap: anywhere; white-space: pre-wrap; }
+.trow pre.cmd { flex: 1; min-width: 0; margin: 0; padding: 8px 10px; background: var(--code); border: 1px solid var(--line); border-radius: 6px; font: 12px/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+.trow pre.cmd code { font: inherit; }
+.trow:has(> pre.cmd) > .tp { padding-top: 9px; }
+.trow .copy-btn { margin: 2px -2px -4px 0; }
 #history-chat.no-tools .msg.tools { display: none; }
 .mi.sent .bubble { opacity: .6; }
 /* Esperando la respuesta: tres cuadritos que laten y la línea del spinner de Claude. */

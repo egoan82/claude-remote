@@ -79,6 +79,10 @@ const STATIC = {
   '/vendor/xterm.js': 'node_modules/@xterm/xterm/lib/xterm.js',
   '/vendor/xterm.css': 'node_modules/@xterm/xterm/css/xterm.css',
   '/vendor/addon-fit.js': 'node_modules/@xterm/addon-fit/lib/addon-fit.js',
+  '/vendor/highlight.js': 'node_modules/@highlightjs/cdn-assets/highlight.min.js',
+  '/vendor/hl-dockerfile.js': 'node_modules/@highlightjs/cdn-assets/languages/dockerfile.min.js',
+  '/vendor/hl-nginx.js': 'node_modules/@highlightjs/cdn-assets/languages/nginx.min.js',
+  '/vendor/hl-powershell.js': 'node_modules/@highlightjs/cdn-assets/languages/powershell.min.js',
 };
 
 function send(res, status, body, type = 'application/json') {

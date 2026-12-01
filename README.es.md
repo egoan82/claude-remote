@@ -304,7 +304,7 @@ Cambia la barra de **Terminal** a **Chat** para leer la conversación completa c
 
 - **Tarjeta de permiso**: cuando Claude pide permiso, una tarjeta muestra la herramienta (p. ej. `Edit(nuxt.config.ts)`), el diff si es una edición (líneas − en rojo, + en verde) o el comando a ejecutar, y los botones **1 · Sí**, **2 · Sí, toda la sesión**, **3 · No, explicar**. Mandan la misma tecla que `1`/`2`/`3`, y sus textos salen del aviso real en pantalla.
 - **Teclas en el chat** (celular): `1 · Sí / 2 · Siempre / 3 · No` solo mientras hay un permiso pendiente, y luego `Tab Esc ⇧Tab ⌨ teclas Parar`; **⌨ teclas** despliega el teclado completo.
-- **Tus mensajes** van a la derecha en burbujas. **Los de Claude** van a la izquierda con Markdown: títulos, listas, negritas, código en línea y bloques de código con scroll horizontal.
+- **Tus mensajes** van a la derecha en burbujas. **Los de Claude** van a la izquierda con Markdown: títulos, listas, negritas, código en línea y bloques de código con scroll horizontal y resaltado de sintaxis (el lenguaje declarado, o detectado si es claro).
 - **Las herramientas** aparecen como filas compactas con un ícono por tipo (terminal para Bash, archivo para Read/Edit/Write, lupa para Grep/Glob, globo para las web, robot para agentes). Las seguidas se agrupan en **"N herramientas"**; tócalas para desplegarlas.
 - **Horas** (HH:MM) y separadores por día (*Hoy*, *Ayer*, fecha).
 - **El contexto de plugins** que se inyecta al iniciar la sesión (p. ej. claude-mem, context-mode) y **el resumen de compactación** aparecen como tarjetas plegadas con su origen y tamaño; tócalas para leerlas.

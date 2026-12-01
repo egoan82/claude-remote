@@ -1111,6 +1111,83 @@ async function copyText(text, host) {
   return ok;
 }
 
+// ---------------- resaltado de código (highlight.js) ----------------
+// hljs escapa todo lo que no son sus propios <span>; si falta la librería, no conoce el lenguaje o el bloque es enorme,
+// queda como texto escapado.
+const HL = window.hljs;
+if (HL) {
+  // Al bash de hljs le faltan el comando de cada paso (git, npm…), las opciones y los operadores.
+  const base = HL.getLanguage('bash').rawDefinition;
+  HL.registerLanguage('bash', (h) => {
+    const d = base(h);
+    const words = Object.values(d.keywords).filter(Array.isArray).flat().join('|');
+    d.contains.push(
+      { scope: 'operator', match: /&&|\|\|?|;;?/ },
+      { scope: 'title.function', match: new RegExp(`(?<=^\\s*|[;|&(]\\s*|\\b(?:do|then|else|sudo|xargs|time)\\s+|^\\s*(?:\\w+=\\S*\\s+)+)(?!(?:${words})(?![\\w-]))[\\w./~@+-]*[A-Za-z][\\w./~@+-]*(?=[\\s;|&)]|$)`) },
+      { scope: 'attr', match: /(?<=\s)--?[A-Za-z][\w-]*/ },
+    );
+    return d;
+  });
+  HL.registerAliases(['vue', 'svelte', 'htm'], { languageName: 'xml' });
+  HL.registerAliases(['hcl', 'tf', 'terraform', 'env', 'dotenv', 'conf'], { languageName: 'ini' });
+  HL.registerAliases(['postgres', 'postgresql', 'psql', 'mysql', 'sqlite'], { languageName: 'sql' });
+  HL.registerAliases(['fish'], { languageName: 'bash' });
+}
+const HL_MAX = 20000, HL_AUTO_MAX = 4000, HL_CACHE_MAX = 800;
+const HL_AUTO = ['bash', 'javascript', 'typescript', 'python', 'json', 'yaml', 'xml', 'css', 'sql', 'diff', 'ruby', 'go', 'dockerfile'];
+const CMD_RE = /^\s*(?:\$ )?(?:sudo\s+)?(?:git|gh|npm|npx|pnpm|yarn|bun|node|python3?|pip3?|uv|docker|kubectl|make|curl|wget|ssh|scp|cd|ls|cat|grep|rg|sed|awk|find|mkdir|rm|cp|mv|chmod|echo|export|source|systemctl|journalctl|tmux|tailscale|tsp|claude|apt|brew|bundle|rails|rake|cargo|go|psql|jq)(?:\s|$)/;
+const SHELLS = /^(?:bash|sh|zsh|fish|shell|console|shellsession)$/i;
+const hlCache = new Map();   // el chat se vuelve a pintar completo con cada mensaje
+function hlHtml(code, lang = '') {
+  if (!HL || code.length > HL_MAX) return esc(code);
+  const key = `${lang}\n${code}`;
+  let html = hlCache.get(key);
+  if (html !== undefined) return html;
+  html = esc(code);
+  try {
+    if (lang && HL.getLanguage(lang)) html = HL.highlight(code, { language: lang, ignoreIllegals: true }).value;
+    else if (!lang && code.length <= HL_AUTO_MAX) {
+      const r = HL.highlightAuto(code, HL_AUTO);
+      if (r.relevance >= 6) html = r.value;
+    }
+  } catch { /* queda sin color */ }
+  if (hlCache.size >= HL_CACHE_MAX) hlCache.delete(hlCache.keys().next().value);
+  hlCache.set(key, html);
+  return html;
+}
+// Código listo para mostrar. Un comando de una sola línea se ve partido (fmtCmd); se copia siempre el original.
+function codeHtml(code, lang = '') {
+  let l = lang.toLowerCase();
+  if (!l && CMD_RE.test(code)) l = 'bash';
+  // «shell» de hljs es una sesión con prompt ($ …); sin prompt es un script normal.
+  if (SHELLS.test(l)) l = /^\s*[$#%>] /m.test(code) && /^(?:shell|console|shellsession)$/.test(l) ? 'shell' : 'bash';
+  return hlHtml(l === 'bash' ? fmtCmd(code) : code, l);
+}
+const codeBlock = (code, lang) => `<div class="codewrap"><pre class="code"><code>${codeHtml(code, lang)}</code></pre>${copyBtn.replace('<button', `<button data-copy="${esc(code)}"`)}</div>`;
+
+// Separa los bloques ``` o ~~~ (también con sangría, dentro de una lista): [{ text }] y [{ code, lang }].
+// Cierra la misma marca, igual o más larga; sin cierre, el bloque llega hasta el final.
+function splitFences(text) {
+  const parts = [];
+  let lines = [], open = null;
+  const end = () => {
+    if (open) parts.push({ code: lines.join('\n'), lang: open.lang });
+    else if (lines.length) parts.push({ text: lines.join('\n') });
+    lines = [];
+  };
+  for (const line of text.split('\n')) {
+    const m = line.match(/^([ \t]*)(`{3,}|~{3,})[ \t]*(.*)$/);
+    if (open) {
+      if (m && !m[3].trim() && m[2][0] === open.mark[0] && m[2].length >= open.mark.length) { end(); open = null; } else lines.push(line.startsWith(open.pad) ? line.slice(open.pad.length) : line.trimStart());
+    } else if (m && !(m[2][0] === '`' && m[3].includes('`'))) {
+      end();
+      open = { pad: m[1], mark: m[2], lang: m[3].match(/^\{?\.?([\w+#-]+)/)?.[1] || '' };
+    } else lines.push(line);
+  }
+  end();
+  return parts;
+}
+
 // Tabla markdown -> <table>. Sin fila separadora (|---|) se deja como texto, tal cual llegó.
 function tableHtml(rows) {
   const cells = (r) => r.replace(/^\|/, '').replace(/\|$/, '').split(/(?<!\\)\|/).map((c) => c.trim().replace(/\\\|/g, '|'));
@@ -1125,19 +1202,12 @@ function tableHtml(rows) {
 
 function md(text) {
   const out = [];
-  const parts = text.split(/^```[^\n]*\n?/m);
-  parts.forEach((chunk, n) => {
-    if (n % 2) {
-      // Un bloque de una sola línea casi siempre es un comando: se muestra partido, se copia tal cual.
-      const code = chunk.replace(/\n$/, '');
-      const shown = code.includes('\n') ? esc(code) : cmdHtml(code);
-      out.push(`<div class="codewrap"><pre class="code"><code>${shown}</code></pre>${copyBtn.replace('<button', `<button data-copy="${esc(code)}"`)}</div>`);
-      return;
-    }
+  splitFences(text).forEach(({ text: chunk, code, lang }) => {
+    if (code !== undefined) { out.push(codeBlock(code, lang)); return; }
     let para = [], list = null, table = [];
     const flush = () => {
       if (para.length) out.push(`<p>${para.map(inline).join('<br>')}</p>`);
-      if (list) out.push(`<${list.tag}>${list.items.map((x) => `<li>${inline(x)}</li>`).join('')}</${list.tag}>`);
+      if (list) out.push(`<${list.tag}${list.start > 1 ? ` start="${list.start}"` : ''}>${list.items.map((x) => `<li>${inline(x)}</li>`).join('')}</${list.tag}>`);
       if (table.length) out.push(tableHtml(table));
       para = []; list = null; table = [];
     };
@@ -1150,7 +1220,7 @@ function md(text) {
       if ((m = line.match(/^\s*(?:([-*+])|(\d+)[.)])\s+(.*)/))) {
         const tag = m[1] ? 'ul' : 'ol';
         if (para.length || list?.tag !== tag) flush();
-        list = list || { tag, items: [] };
+        list = list || { tag, items: [], start: Number(m[2]) || 1 };   // un bloque de código corta la lista: se sigue la numeración
         list.items.push(m[3]);
         continue;
       }
@@ -1206,10 +1276,11 @@ function fmtCmd(s) {
   return steps.split('\n').map((line) => (line.length <= LONG_CMD ? line : scanShell(line, (str, i, out) => (
     str[i] === ' ' && /^-{1,2}[A-Za-z]/.test(str.slice(i + 1)) ? [`${out.trimEnd()} \\\n      `, i] : null)))).join('\n');
 }
-const cmdHtml = (s) => esc(fmtCmd(s)).replace(/^  (&amp;&amp;|\|\||\|) /gm, '  <span class="op">$1</span> ');
 const toolRow = (t) => (t.cmd
-  ? `<div class="trow"><span class="tp">$</span><pre class="cmd">${cmdHtml(t.cmd)}</pre>${copyBtn.replace('<button', `<button data-copy="${esc(t.cmd)}"`)}</div>`
+  ? `<div class="trow"><span class="tp">${t.lang && !SHELLS.test(t.lang) ? esc(t.lang) : '$'}</span><pre class="cmd"><code>${codeHtml(t.cmd, t.lang || 'bash')}</code></pre>${copyBtn.replace('<button', `<button data-copy="${esc(t.cmd)}"`)}</div>`
   : `<div class="trow"><b>${esc(t.name)}</b><span>${esc(t.arg)}</span></div>`);
+// Lo que escribiste va tal cual (sin Markdown), salvo los bloques de código.
+const bubbleHtml = (t) => splitFences(t).map((p) => (p.code !== undefined ? codeBlock(p.code, p.lang) : esc(p.text))).join('');
 const hhmm = (d) => d.toLocaleTimeString('es', { hour: '2-digit', minute: '2-digit' });
 const dayName = (d) => {
   const diff = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(d).setHours(0, 0, 0, 0)) / 864e5);
@@ -1224,7 +1295,7 @@ function renderMsg(m, prevDay) {
   const sep = day && day !== prevDay ? `<div class="day"><span>${esc(dayName(d))}</span></div>` : '';
   const time = d && !isNaN(d) ? `<time>${hhmm(d)}</time>` : '';
   const who = (nm) => `<span class="who">${nm === 'tú' ? `${time}<span class="nm">tú</span>` : `<span class="nm">${nm}</span>${time}`}</span>`;
-  if (m.role === 'user') return [`${sep}<div class="msg user">${who('tú')}<div class="bubble">${esc(m.text)}</div></div>`, day];
+  if (m.role === 'user') return [`${sep}<div class="msg user">${who('tú')}<div class="bubble">${bubbleHtml(m.text)}</div></div>`, day];
   if (m.role === 'note') {
     const label = m.source === 'compact' ? 'Compactación' : m.source;
     const kb = Math.max(1, Math.round(m.text.length / 1024));
@@ -1298,7 +1369,7 @@ function renderPerm() {
   const base = (f) => String(f).split('/').pop();
   const ttl = p ? `${p.name}(${esc(p.file ? base(p.file) : (p.cmd || '').slice(0, 60))})` : esc(s.prompt?.tool || 'Permiso');
   const diff = p?.diff?.length ? `<div class="diff">${p.diff.map((l) => `<div class="${l.t === '-' ? 'del' : 'add'}">${l.t} ${esc(l.s)}</div>`).join('')}</div>`
-    : p?.cmd ? `<div class="diff"><div class="cmd">$ ${esc(p.cmd)}</div></div>` : '';
+    : p?.cmd ? `<div class="diff"><div class="cmd">$ ${hlHtml(p.cmd, 'bash')}</div></div>` : '';
   const q = s.prompt?.question ? `<div class="perm-q">${esc(s.prompt.question)}</div>` : '';
   const btns = (opts.length ? opts : ['Yes', '', 'No']).map((o, i) => (o ? `<button type="button" data-k="${i + 1}" title="${esc(o)}">${i + 1} · ${esc(optLong(o))}</button>` : '')).join('');
   chat.insertAdjacentHTML('beforeend', `<div class="mi" id="perm"><div class="msg perm"><span class="who">permiso</span><div class="card-perm">
@@ -1450,7 +1521,7 @@ function showSent() {
   if (chat.classList.contains('hidden')) return;
   const seen = new Set(histMsgs.slice(-30).filter((m) => m.role === 'user').map((m) => norm(m.text)));
   sentPending = sentPending.filter((x) => !seen.has(norm(x.text)) && Date.now() - x.at < 60000);
-  const html = sentPending.map((x) => `<div class="mi sent"><div class="msg user"><span class="who"><time>${hhmm(new Date(x.at))}</time><span class="nm">tú</span></span><div class="bubble">${esc(x.text)}</div></div></div>`).join('');
+  const html = sentPending.map((x) => `<div class="mi sent"><div class="msg user"><span class="who"><time>${hhmm(new Date(x.at))}</time><span class="nm">tú</span></span><div class="bubble">${bubbleHtml(x.text)}</div></div></div>`).join('');
   if (html) {
     const perm = chat.querySelector('#perm');
     if (perm) perm.insertAdjacentHTML('beforebegin', html); else chat.insertAdjacentHTML('beforeend', html);
@@ -1553,11 +1624,20 @@ function showHit() {
     for (const w of $('#history-chat').querySelectorAll('.mi')) {
       if (!hits.includes(+w.dataset.i)) continue;
       const tw = document.createTreeWalker(w, NodeFilter.SHOW_TEXT);
-      for (let n; (n = tw.nextNode());) {
-        const { str, map } = foldMap(n.data);
+      // El resaltado parte el código en varios nodos: los de un mismo <pre> se buscan como un solo texto.
+      const groups = [];
+      for (let n, last = null; (n = tw.nextNode());) {
+        const pre = n.parentElement.closest('pre');
+        if (pre && pre === last) groups.at(-1).push(n); else groups.push([n]);
+        last = pre;
+      }
+      for (const nodes of groups) {
+        const { str, map } = foldMap(nodes.map((n) => n.data).join(''));
+        const locate = (off) => { let k = 0; while (off >= nodes[k].length) off -= nodes[k++].length; return [nodes[k], off]; };
         for (let at = str.indexOf(q); at !== -1; at = str.indexOf(q, at + q.length)) {
           const r = new Range();
-          r.setStart(n, map[at]); r.setEnd(n, map[at + q.length - 1] + 1);
+          const [a, ao] = locate(map[at]), [b, bo] = locate(map[at + q.length - 1]);
+          r.setStart(a, ao); r.setEnd(b, bo + 1);
           (w === wrap ? cur : all).add(r);
         }
       }

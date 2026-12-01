@@ -306,7 +306,7 @@ Switch the header from **Terminal** to **Chat** for a readable version of the wh
 
 - **Permission card**: when Claude asks for permission, a card shows the tool (e.g. `Edit(nuxt.config.ts)`), the diff for edits (− lines in red, + lines in green) or the command to run, and the buttons **1 · Sí**, **2 · Sí, toda la sesión**, **3 · No, explicar** (Yes · Yes, for the whole session · No, explain). They send the same key as `1`/`2`/`3`, and their labels come from the real prompt on screen.
 - **Keys in the chat** (phone): `1 · Sí / 2 · Siempre / 3 · No` (Yes / Always / No) only while a permission is pending, then `Tab Esc ⇧Tab ⌨ teclas Parar`; **⌨ teclas** (keys) expands the full key pad.
-- **Your messages** are on the right in bubbles. **Claude's** are on the left with Markdown: headings, lists, bold, inline code and horizontally scrollable code blocks.
+- **Your messages** are on the right in bubbles. **Claude's** are on the left with Markdown: headings, lists, bold, inline code and horizontally scrollable code blocks with syntax highlighting (the declared language, or detected when it is clear).
 - **Tool calls** appear as compact rows with an icon per type (terminal for Bash, file for Read/Edit/Write, magnifier for Grep/Glob, globe for web tools, robot for agents). Consecutive calls collapse into **“N herramientas”**; tap to expand.
 - **Timestamps** (HH:MM) and day separators (*Hoy* = today, *Ayer* = yesterday).
 - **Plugin context** injected at session start (e.g. claude-mem, context-mode) and the **compaction summary** show up as collapsed cards with their source and size; tap to read them.
