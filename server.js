@@ -359,7 +359,8 @@ const server = http.createServer((req, res) => {
 });
 
 // ---------- terminal por WebSocket ----------
-// Cliente -> servidor: JSON {t:'i', d:'texto'} | {t:'r', c:cols, r:rows} | {t:'f'} (tomar el tamaño). Servidor -> cliente: texto crudo.
+// Cliente -> servidor: JSON {t:'i', d:'texto'} | {t:'p', d:'texto'} (texto + Enter) | {t:'r', c:cols, r:rows} |
+// {t:'f'} (tomar el tamaño) | {t:'v', see, size} (página a la vista, terminal a la vista). Servidor -> cliente: texto crudo.
 const wss = new WebSocketServer({ noServer: true, maxPayload: 1024 * 1024 });
 
 server.on('upgrade', (req, socket, head) => {
@@ -369,28 +370,47 @@ server.on('upgrade', (req, socket, head) => {
   wss.handleUpgrade(req, socket, head, (ws) => attach(ws, pane, url.searchParams));
 });
 
+// Envíos por panel, de a uno: el Enter va aparte (a los 120 ms) y dos dispositivos a la vez mezclarían sus textos.
+const sends = new Map();
+const pause = (ms) => new Promise((r) => setTimeout(r, ms));
+function sendPrompt(pane, write, text) {
+  const next = (sends.get(pane) || Promise.resolve()).then(async () => { write(text); await pause(120); write('\r'); await pause(60); }).catch(() => {});
+  sends.set(pane, next);
+  next.then(() => { if (sends.get(pane) === next) sends.delete(pane); });
+}
+
 function attach(ws, pane, params) {
   const cols = Math.min(Math.max(Number(params.get('cols')) || 80, 20), 400);
   const rows = Math.min(Math.max(Number(params.get('rows')) || 24, 5), 200);
   const env = { ...process.env, TERM: 'xterm-256color', COLORTERM: 'truecolor', LANG: process.env.LANG || 'C.UTF-8' };
   delete env.TMUX;
   // Enfoca la ventana/panel de Claude y se une a su sesión.
-  const term = pty.spawn('tmux', ['select-window', '-t', pane, ';', 'select-pane', '-t', pane, ';', 'attach-session', '-t', pane],
+  const term = pty.spawn('tmux', ['select-window', '-t', pane, ';', 'select-pane', '-t', pane, ';', 'attach-session', ...(params.get('nosize') ? ['-f', 'ignore-size'] : []), '-t', pane],
     { name: 'xterm-256color', cols, rows, cwd: os.homedir(), env });
 
-  watching.set(pane, (watching.get(pane) || 0) + 1);
+  let seen = false, closed = false, sized = !params.get('nosize');
+  const see = (on) => { if (on !== seen) { seen = on; watching.set(pane, Math.max((watching.get(pane) || 0) + (on ? 1 : -1), 0)); } };
+  see(true);
+  const write = (d) => { if (!closed) term.write(d); };
   term.onData((d) => { if (ws.readyState === ws.OPEN) ws.send(d); });
   term.onExit(() => ws.close(1000, 'fin'));
   ws.on('message', (raw) => {
     let m; try { m = JSON.parse(raw); } catch { return; }
     if (m.t === 'i' && typeof m.d === 'string') term.write(m.d);
-    else if (m.t === 'r') term.resize(Math.min(Math.max(m.c | 0, 20), 400), Math.min(Math.max(m.r | 0, 5), 200));
+    else if (m.t === 'p' && typeof m.d === 'string') sendPrompt(pane, write, m.d);
+    else if (m.t === 'v') {
+      see(Boolean(m.see));
+      if (Boolean(m.size) !== sized && term.ptsName) {
+        sized = Boolean(m.size);
+        tmux.tmux(['refresh-client', '-t', term.ptsName, '-f', sized ? '!ignore-size' : 'ignore-size']).catch(() => {});
+      }
+    } else if (m.t === 'r') term.resize(Math.min(Math.max(m.c | 0, 20), 400), Math.min(Math.max(m.r | 0, 5), 200));
     // Con window-size latest manda el último cliente que escribió: si fue la laptop, este cliente queda recortado.
     // switch-client lo vuelve el último y la ventana toma su tamaño sin reconectar.
     else if (m.t === 'f' && term.ptsName) tmux.tmux(['switch-client', '-c', term.ptsName, '-t', pane]).catch(() => {});
   });
   ws.on('close', () => {
-    watching.set(pane, Math.max((watching.get(pane) || 1) - 1, 0));
+    see(false); closed = true;
     try { term.kill(); } catch { /* ya terminó */ }
   });
 }

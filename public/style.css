@@ -727,3 +727,4 @@ button.srow { cursor: pointer; }
   #viewer { padding: 0; }
   #switcher { display: none !important; }
 }
+.msg.user.queued .bubble { opacity: .6; }

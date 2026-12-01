@@ -394,14 +394,21 @@ class Tile {
 
   send(d) { if (this.ws?.readyState === 1) this.ws.send(JSON.stringify({ t: 'i', d })); }
 
+  // Texto + Enter en un solo paso: el servidor los manda seguidos, sin que se mezcle lo que envíe otro dispositivo.
+  sendPrompt(d) { if (this.ws?.readyState === 1) this.ws.send(JSON.stringify({ t: 'p', d })); }
+
+  // Le dice al servidor si esta página está a la vista (los push se callan solo entonces) y si se ve la terminal
+  // (en Chat no debe imponer su tamaño a los demás dispositivos).
+  syncSeen() { if (this.ws?.readyState === 1) this.ws.send(JSON.stringify({ t: 'v', see: !document.hidden, size: !document.hidden && Boolean(this.el.offsetParent) })); }
+
   // Con window-size latest manda el último cliente que escribió: esto recupera el tamaño de esta terminal.
-  claim() { if (this.ws?.readyState === 1) this.ws.send(JSON.stringify({ t: 'f' })); }
+  claim() { this.syncSeen(); if (this.el.offsetParent && this.ws?.readyState === 1) this.ws.send(JSON.stringify({ t: 'f' })); }
 
   connect() {
     clearTimeout(this.retry);
     const proto = location.protocol === 'https:' ? 'wss' : 'ws';
-    const sock = this.ws = new WebSocket(`${proto}://${location.host}/ws?pane=${encodeURIComponent(this.pane)}&cols=${this.term.cols}&rows=${this.term.rows}`);
-    sock.onopen = () => { this.el.classList.remove('off'); updateConn(); this.term.reset(); this.resize(); };
+    const sock = this.ws = new WebSocket(`${proto}://${location.host}/ws?pane=${encodeURIComponent(this.pane)}&cols=${this.term.cols}&rows=${this.term.rows}${this.el.offsetParent ? '' : '&nosize=1'}`);
+    sock.onopen = () => { this.el.classList.remove('off'); updateConn(); this.term.reset(); this.resize(); this.syncSeen(); };
     sock.onmessage = (e) => this.term.write(e.data);
     sock.onclose = () => {
       this.el.classList.add('off'); updateConn();
@@ -811,7 +818,7 @@ window.addEventListener('popstate', (e) => (e.state?.pane ? openPane(e.state.pan
 // Al volver a la app con la conexión viva, reclama el tamaño de la ventana (otro dispositivo pudo cambiarlo mientras tanto).
 const claimSize = () => tiles.forEach((t) => t.claim());
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden) return;
+  if (document.hidden) { tiles.forEach((t) => t.syncSeen()); return; }
   for (const t of tiles) if (!t.ws || t.ws.readyState > 1) t.connect(); else t.claim();
   refresh();
 });
@@ -1005,8 +1012,7 @@ function editSnippet(x) {
 }
 
 function sendText(text) {
-  sendInput(text.includes('\n') ? `\x1b[200~${text}\x1b[201~` : text);
-  setTimeout(() => sendInput('\r'), 120);
+  focused?.sendPrompt(text.includes('\n') ? `\x1b[200~${text}\x1b[201~` : text);
 }
 
 $('#btn-snippets').addEventListener('click', async () => {
@@ -1317,7 +1323,7 @@ function renderMsg(m, prevDay) {
   const sep = day && day !== prevDay ? `<div class="day"><span>${esc(dayName(d))}</span></div>` : '';
   const time = d && !isNaN(d) ? `<time>${hhmm(d)}</time>` : '';
   const who = (nm) => `<span class="who">${nm === 'tú' ? `${time}<span class="nm">tú</span>` : `<span class="nm">${nm}</span>${time}`}</span>`;
-  if (m.role === 'user') return [`${sep}<div class="msg user">${who('tú')}<div class="bubble">${bubbleHtml(m.text)}</div></div>`, day];
+  if (m.role === 'user') return [`${sep}<div class="msg user${m.queued ? ' queued' : ''}">${who('tú')}<div class="bubble">${bubbleHtml(m.text)}</div></div>`, day];
   if (m.role === 'note') {
     const label = m.source === 'compact' ? 'Compactación' : m.source;
     const kb = Math.max(1, Math.round(m.text.length / 1024));
@@ -1483,6 +1489,7 @@ function setView(v, save = true) {
   for (const b of $('#view-seg').children) b.setAttribute('aria-pressed', String(b.dataset.view === v));
   $('#btn-history').classList.toggle('on', v === 'chat' && tiles.length > 0);
   $('#keys').classList.remove('full');
+  if (changed) claimSize();
   if (v === 'chat') { if (changed || chatPane !== currentPane) loadChat(false); } else {
     setSearch(false);
     if (DESK.matches && changed && save) requestAnimationFrame(() => focused?.term.focus());
