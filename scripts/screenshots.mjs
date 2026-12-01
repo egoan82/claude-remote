@@ -38,7 +38,7 @@ const SESSIONS = [
     preview: ['Do you want to make this edit to CartSummary.tsx?', '❯ 1. Yes', '  2. Yes, allow all edits during this session', '  3. No, and tell Claude what to do differently'],
     summary: '¿Editar CartSummary.tsx?',
     status: { model: 'Opus 4.5', branch: 'feat/sticky-cart', ctxPct: 42, limit5h: 18, limit7d: 31, cost: '$1.84' },
-    prompt: { question: 'Do you want to make this edit to CartSummary.tsx?', tool: 'Edit',
+    prompt: { kind: 'permission', question: 'Do you want to make this edit to CartSummary.tsx?', tool: 'Edit',
       options: ['Yes', 'Yes, allow all edits during this session (shift+tab)', 'No, and tell Claude what to do differently (esc)'] } },
   { pane: '%2', session: 'blog-engine', account: 'personal', tone: 1, target: 'blog-engine:0.0', project: 'blog-engine', title: '', cwd: '/home/dev/projects/blog-engine', state: 'working', attached: false, activity: now - 1000,
     preview: ['● Running the test suite after adding pagination…', '✻ Testing… (34s · ↓ 1.2k tokens · esc to interrupt)'],

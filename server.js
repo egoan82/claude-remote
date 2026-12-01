@@ -267,10 +267,11 @@ async function route(req, res) {
     return send(res, 200, { ok: true });
   }
 
-  // Responder 1/2/3 desde la lista, sin abrir la sesión.
+  // Responder el menú en pantalla (permiso, pregunta…) desde la lista o el chat.
   const choice = p.match(/^\/api\/panes\/(%25\d+|%\d+)\/choice$/);
   if (choice && req.method === 'POST') {
-    await tmux.sendChoice(decodeURIComponent(choice[1]), (await readJson(req)).key);
+    const { key, label } = await readJson(req);
+    await tmux.sendChoice(decodeURIComponent(choice[1]), key, label);
     return send(res, 200, { ok: true });
   }
 
@@ -359,7 +360,7 @@ const server = http.createServer((req, res) => {
 });
 
 // ---------- terminal por WebSocket ----------
-// Cliente -> servidor: JSON {t:'i', d:'texto'} | {t:'p', d:'texto'} (texto + Enter) | {t:'r', c:cols, r:rows} |
+// Cliente -> servidor: JSON {t:'i', d:'texto'} | {t:'p', d:'texto', img:[rutas]} (imágenes + texto + Enter) | {t:'r', c:cols, r:rows} |
 // {t:'f'} (tomar el tamaño) | {t:'v', see, size} (página a la vista, terminal a la vista). Servidor -> cliente: texto crudo.
 const wss = new WebSocketServer({ noServer: true, maxPayload: 1024 * 1024 });
 
@@ -373,8 +374,11 @@ server.on('upgrade', (req, socket, head) => {
 // Envíos por panel, de a uno: el Enter va aparte (a los 120 ms) y dos dispositivos a la vez mezclarían sus textos.
 const sends = new Map();
 const pause = (ms) => new Promise((r) => setTimeout(r, ms));
-function sendPrompt(pane, write, text) {
-  const next = (sends.get(pane) || Promise.resolve()).then(async () => { write(text); await pause(120); write('\r'); await pause(60); }).catch(() => {});
+// Cada imagen se pega como su ruta y Claude la cambia por [Image #N]: se le da tiempo antes de seguir.
+function sendPrompt(pane, write, text, images = []) {
+  const next = (sends.get(pane) || Promise.resolve()).then(async () => {
+    for (const f of images) { write(`\x1b[200~${f} \x1b[201~`); await pause(350); }
+    write(text); await pause(120); write('\r'); await pause(60); }).catch(() => {});
   sends.set(pane, next);
   next.then(() => { if (sends.get(pane) === next) sends.delete(pane); });
 }
@@ -397,7 +401,11 @@ function attach(ws, pane, params) {
   ws.on('message', (raw) => {
     let m; try { m = JSON.parse(raw); } catch { return; }
     if (m.t === 'i' && typeof m.d === 'string') term.write(m.d);
-    else if (m.t === 'p' && typeof m.d === 'string') sendPrompt(pane, write, m.d);
+    else if (m.t === 'p' && typeof m.d === 'string') {
+      // Solo rutas de /api/upload.
+      const images = Array.isArray(m.img) ? m.img.filter((f) => typeof f === 'string' && path.dirname(f) === UPLOAD_DIR && /^[\w.-]+$/.test(path.basename(f))).slice(0, 10) : [];
+      sendPrompt(pane, write, m.d, images);
+    }
     else if (m.t === 'v') {
       see(Boolean(m.see));
       if (Boolean(m.size) !== sized && term.ptsName) {

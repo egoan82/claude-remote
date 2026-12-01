@@ -125,19 +125,22 @@ const ROW_LABEL = { waiting: 'Espera', working: 'Trabaja', idle: 'Libre', ended:
 const rowActs = (s) => ({ laptop: !s.attached && s.state !== 'ended', close: !s.attached || s.state === 'term' || s.state === 'ended' });
 
 // Fila v2: 1) estado · nombre · laptop · hora  2) estado en su color + resumen  3) target · cuenta · modelo · ctx · rama
-// y, si espera respuesta, 1 · Sí / 2 · Siempre / 3 · No… para responder sin abrirla.
+// y, si espera respuesta, las opciones que Claude muestra para responder sin abrirla.
+// Respuestas de la fila: las opciones reales, cortas en línea y largas una por renglón. Las de varias respuestas, o un menú
+// que no se pudo leer, y escribir otra respuesta, se responden abriendo la sesión (sin data-choice el clic abre la fila).
+function repliesHtml(s) {
+  const p = s.prompt, opts = p?.options || [];
+  if (!opts.length || p.multi) return '<div class="replies one"><button type="button">Abrir para responder</button></div>';
+  const texts = opts.map((o) => optLabel(p, o, true));
+  const inline = p.kind === 'permission' || p.kind === 'review';
+  return `<div class="replies${inline ? '' : ' one'}" style="--n:${inline ? (opts.length === 4 ? 2 : Math.min(opts.length, 3)) : 1}">${opts.map((o, i) => (p.kind === 'ask' && ASK_FIXED.some(([re]) => re.test(o)) ? '' : `<button type="button" data-choice="${i + 1}" title="${esc(`${o}${p.details?.[i] ? `\n${p.details[i]}` : ''}`)}"><b>${i + 1}</b> ${esc(texts[i])}</button>`)).join('')}</div>`;
+}
 function rowHtml(s, i, compact = false) {
   const st = s.status || {};
   const label = s.state === 'agents' ? (s.agents > 1 ? `${s.agents} agentes` : 'Agente') : ROW_LABEL[s.state];
   const l3 = s.state === 'term' ? [s.target, short(s.cwd || '')] : [s.target, s.account, st.model, st.ctxPct != null && `ctx ${st.ctxPct}%`, st.branch];
   const a = rowActs(s);
-  const opts = s.prompt?.options || [];
-  const replies = s.state === 'waiting' && !compact ? `<div class="replies">${[1, 2, 3].map((n) => {
-    const o = opts[n - 1];
-    if (opts.length && !o) return '';
-    const t = optShort(o || (n === 1 ? 'Yes' : n === 2 ? 'Yes, always' : 'No'), n);
-    return `<button type="button" data-choice="${n}" title="${esc(o || '')}">${n}<span class="sep"> ·</span> ${esc(t)}${n === 3 ? '…' : ''}</button>`;
-  }).join('')}</div>` : '';
+  const replies = s.state === 'waiting' && !compact ? repliesHtml(s) : '';
   const lapBtn = (cls) => `<button type="button" class="open-laptop${cls}" title="Abrir en la laptop" aria-label="Abrir en la laptop">${svg(LAPTOP)}${cls ? '<span>Laptop</span>' : ''}</button>`;
   const closeBtn = (cls) => `<button type="button" class="close-pane${cls}" title="Cerrar la sesión" aria-label="Cerrar la sesión">${svg(ICON.x)}${cls ? '<span>Cerrar</span>' : ''}</button>`;
   return `
@@ -234,12 +237,17 @@ async function closeSession(pane) {
   try { await api(`/api/panes/${encodeURIComponent(pane)}`, { method: 'DELETE' }); } catch (err) { showError(err.message, 'No se pudo cerrar la sesión'); }
   refresh();
 }
-// Responder un permiso desde la lista. 1 y 2 no salen de la lista; «3 · No…» abre la sesión para explicar.
-async function answerFromList(pane, key) {
+// Responder el menú que Claude muestra (desde la lista o el chat). El servidor comprueba que esa opción siga en pantalla.
+// «Escribir otra respuesta», «Hablarlo con Claude» y el «No» de un permiso dejan el cursor en el cuadro de texto para explicar.
+async function answer(pane, key, fromList = false) {
   vibrate();
-  try { await api(`/api/panes/${encodeURIComponent(pane)}/choice`, { method: 'POST', body: JSON.stringify({ key }) }); } catch (err) { flash(`No se pudo responder: ${err.message}`); return; }
-  if (key === '3') { openPane(pane, true); setTimeout(() => $('#prompt-text').focus(), 300); }
-  setTimeout(refresh, 500);
+  const p = sessionOf(pane)?.prompt, o = p?.options?.[Number(key) - 1];
+  try { await api(`/api/panes/${encodeURIComponent(pane)}/choice`, { method: 'POST', body: JSON.stringify({ key, label: o }) }); } catch (err) { flash(`No se pudo responder: ${err.message}`); refresh(); return; }
+  if (o && wantsText(p, o)) {
+    if (fromList) openPane(pane, true);
+    setTimeout(() => $('#prompt-text').focus(), fromList ? 300 : 0);
+  }
+  setTimeout(refresh, 400); setTimeout(refresh, 1200);
 }
 
 $('#sessions').addEventListener('click', (e) => {
@@ -251,7 +259,7 @@ $('#sessions').addEventListener('click', (e) => {
   const pane = card.dataset.pane;
   if (e.target.closest('.split-btn')) return toggleSplit(pane);
   const choice = e.target.closest('[data-choice]');
-  if (choice) return answerFromList(pane, choice.dataset.choice);
+  if (choice) return answer(pane, choice.dataset.choice, true);
   if (e.target.closest('.open-laptop')) { closeSwipe(); return openOnLaptop(pane); }
   if (e.target.closest('.close-pane')) { closeSwipe(); return closeSession(pane); }
   openPane(pane, true);
@@ -399,7 +407,7 @@ class Tile {
   send(d) { if (this.ws?.readyState === 1) this.ws.send(JSON.stringify({ t: 'i', d })); }
 
   // Texto + Enter en un solo paso: el servidor los manda seguidos, sin que se mezcle lo que envíe otro dispositivo.
-  sendPrompt(d) { if (this.ws?.readyState === 1) this.ws.send(JSON.stringify({ t: 'p', d })); }
+  sendPrompt(d, img) { if (this.ws?.readyState === 1) this.ws.send(JSON.stringify({ t: 'p', d, img })); }
 
   // Le dice al servidor si esta página está a la vista (los push se callan solo entonces) y si se ve la terminal
   // (en Chat no debe imponer su tamaño a los demás dispositivos).
@@ -732,6 +740,7 @@ function updateTermInfo() {
   $('#switch-count').classList.toggle('hidden', !others);
   renderTabs();
   renderStatus(cur);
+  renderAttached();
   syncWatch();
 }
 
@@ -997,14 +1006,13 @@ function switchTo(pane) {
 }
 
 // Teclas rápidas. pointerdown + preventDefault evita que se cierre el teclado del celular.
-const KEYS = { 1: '1', 2: '2', 3: '3', esc: '\x1b', tab: '\t', stab: '\x1b[Z', up: '\x1b[A', down: '\x1b[B', left: '\x1b[D', right: '\x1b[C', enter: '\r', ctrlc: '\x03' };
+const KEYS = { 1: '1', 2: '2', 3: '3', 4: '4', 5: '5', 6: '6', esc: '\x1b', tab: '\t', stab: '\x1b[Z', up: '\x1b[A', down: '\x1b[B', left: '\x1b[D', right: '\x1b[C', enter: '\r', ctrlc: '\x03' };
 const vibrate = () => { if (store.get('vibrateKeys', '1') === '1') navigator.vibrate?.(8); };
-// Teclas que manda la tarjeta de permiso del chat: igual que las teclas 1/2/3.
 function pressKey(k) {
   if (!(k in KEYS)) return;
   vibrate();
   sendInput(KEYS[k]);
-  if (/^[123]$/.test(k) && sessionView === 'chat') setTimeout(refresh, 600);
+  if (/^[1-9]$/.test(k) && sessionView === 'chat') setTimeout(refresh, 600);
 }
 // «Parar» en el celular: hay que mantenerlo HOLD_MS (la tecla se llena); un toque corto solo avisa.
 // En escritorio Ctrl+C sigue siendo un clic normal.
@@ -1057,10 +1065,15 @@ $('#prompt').addEventListener('submit', (e) => {
   e.preventDefault();
   const ta = $('#prompt-text');
   const text = ta.value;
-  if (!text.trim()) { sendInput('\r'); return; }
-  sendText(text);
+  const imgs = attached.get(currentPane) || [];
+  if (!text.trim() && !imgs.length) { sendInput('\r'); return; }
+  if (focused?.ws?.readyState !== 1) { flash('Sin conexión: no se envió'); return; }
+  sendText(text, imgs);
   ta.value = ''; ta.style.height = '';
-  if (sessionView === 'chat') sentToChat(text);
+  attached.delete(currentPane); renderAttached();
+  // La respuesta escrita a una pregunta no llega a la transcripción como mensaje tuyo: no se deja atenuada.
+  const cur = sessionOf(currentPane);
+  if (cur?.state === 'waiting' && cur.prompt?.kind === 'ask') { setTimeout(refresh, 400); setTimeout(refresh, 1200); } else if (sessionView === 'chat') sentToChat(text, imgs);
 });
 $('#prompt-text').addEventListener('input', (e) => { const t = e.target; t.style.height = ''; t.style.height = `${t.scrollHeight}px`; });
 const PHYSICAL_KB = matchMedia('(hover: hover) and (pointer: fine)');
@@ -1074,7 +1087,7 @@ $('#prompt-text').addEventListener('keydown', (e) => {
 // El icono de cada fila se copia del botón real, así la ayuda siempre coincide con la barra.
 const HELP_KEYS = [
   ['ctrlc', 'Detener (Parar)', 'Interrumpe lo que esté haciendo Claude o el comando que corre (Ctrl+C). En el celular hay que mantenerla presionada un momento, para no tocarla sin querer. Dos veces seguidas con Claude libre lo cierra.'],
-  ['1', 'Opción 1', 'Elige la primera opción cuando Claude pregunta (p. ej. «Sí» al pedir permiso).'],
+  ['1', 'Opción 1', 'Elige la primera opción de lo que Claude pregunta en pantalla. En Chat la tarjeta muestra cada opción con su texto.'],
   ['2', 'Opción 2', 'Elige la segunda opción (p. ej. «Sí, y no volver a preguntar»).'],
   ['3', 'Opción 3', 'Elige la tercera opción (en los permisos suele ser «Sí, y cambiar a modo auto»; «No» es la última: llega con las flechas y Enter, o con Esc).'],
   ['esc', 'Esc', 'Cancela o cierra un menú. Con Claude trabajando, lo detiene; dos veces seguidas permite volver a un mensaje anterior.'],
@@ -1089,13 +1102,13 @@ const HELP_KEYS = [
   ['font+', 'Letra más grande', 'Agranda el texto de la terminal (se recuerda).'],
 ];
 const HELP_BUTTONS = [
-  ['#btn-image', 'Adjuntar imagen', 'Sube una foto a la laptop y pega su ruta para que Claude la vea. En computadora también puedes pegar una imagen con Ctrl+V.'],
+  ['#btn-image', 'Adjuntar imagen', 'Sube una foto a la laptop para que Claude la vea. En Chat queda como miniatura sobre el cuadro de texto hasta que envías; en Terminal se pega enseguida. En computadora también puedes pegar una imagen con Ctrl+V.'],
   ['#btn-snippets', 'Comandos guardados', 'Guarda comandos frecuentes; tocarlo lo inserta y ▶ lo envía directo.'],
   ['#prompt .send', 'Enviar', 'Manda lo escrito y pulsa Enter. Con el cuadro vacío envía solo Enter. En computadora: Enter envía y Mayús+Enter hace un salto de línea.'],
   ['#btn-end', 'Terminar sesión', 'Sale de Claude con /exit. Queda la terminal con el comando para retomar la conversación (--resume). Solo aparece mientras Claude está abierto.'],
   ['#btn-resume', 'Retomar', 'Aparece cuando Claude ya salió: lo vuelve a abrir en la misma conversación (--resume con el ID que mostró al salir).'],
   ['#btn-fresh', 'Nueva', 'Aparece cuando Claude ya salió: lo abre de nuevo con una conversación nueva, con el mismo comando.'],
-  ['#view-seg [data-view="chat"]', 'Chat', 'Muestra la conversación como chat, más cómoda de leer; con permiso pendiente, responde desde la tarjeta. «Terminal» vuelve a la terminal.'],
+  ['#view-seg [data-view="chat"]', 'Chat', 'Muestra la conversación como chat, más cómoda de leer; si Claude pregunta algo, responde desde la tarjeta. «Terminal» vuelve a la terminal.'],
   ['#btn-split', 'Dividir', 'Solo en computadora: ve hasta 4 pestañas abiertas a la vez. Alt+↑/↓ cambia el foco.'],
   ['#btn-sidebar', 'Ocultar sesiones', 'Solo en computadora: pliega la lista de sesiones para dar más espacio a las terminales. Atajo: Alt+\\.'],
 ];
@@ -1140,8 +1153,8 @@ function editSnippet(x) {
   $('#btn-snippet-cancel').classList.toggle('hidden', !x?.id);
 }
 
-function sendText(text) {
-  focused?.sendPrompt(text.includes('\n') ? `\x1b[200~${text}\x1b[201~` : text);
+function sendText(text, images) {
+  focused?.sendPrompt(text.includes('\n') ? `\x1b[200~${text}\x1b[201~` : text, images);
 }
 
 $('#btn-snippets').addEventListener('click', async () => {
@@ -1189,7 +1202,21 @@ $('#snippet-form').addEventListener('submit', async (e) => {
   } catch (err) { showError(err.message); }
 });
 
-// Imagen: se sube a la laptop y su ruta se pega en Claude, que la adjunta como [Image #N].
+// Imagen: se sube a la laptop. En Terminal su ruta se pega enseguida en Claude, que la adjunta como [Image #N]; en Chat
+// queda como miniatura sobre el cuadro de texto (por sesión, se puede quitar) y se manda con el mensaje.
+const attached = new Map();   // panel → rutas
+function renderAttached() {
+  const list = attached.get(currentPane) || [];
+  $('#attached').classList.toggle('hidden', !list.length);
+  $('#attached').innerHTML = list.map((f) => `<span class="att">${thumb(f)}<button type="button" class="att-x" data-f="${esc(f)}" title="Quitar" aria-label="Quitar imagen">${svg(ICON.x)}</button></span>`).join('');
+}
+$('#attached').addEventListener('click', (e) => {
+  const list = attached.get(currentPane) || [];
+  const x = e.target.closest('.att-x');
+  if (x) { attached.set(currentPane, list.filter((f) => f !== x.dataset.f)); renderAttached(); return; }
+  const img = e.target.closest('.img-link');
+  if (img) openImage(img.dataset.img, list);
+});
 // Las fotos grandes se achican antes (menos datos y Claude no necesita más de ~2000 px).
 const MAX_SIDE = 2000;
 async function shrink(file) {
@@ -1207,12 +1234,13 @@ const IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp'];
 
 $('#btn-image').addEventListener('click', () => $('#image-file').click());
 async function uploadImage(file) {
-  const btn = $('#btn-image');
+  const btn = $('#btn-image'), pane = currentPane, tile = focused;
+  const toChat = sessionView === 'chat';
   btn.disabled = true; btn.classList.add('busy');
   try {
     const blob = await shrink(file);
     const { path } = await api('/api/upload', { method: 'POST', body: blob, headers: { 'content-type': blob.type } });
-    sendInput(`\x1b[200~${path} \x1b[201~`);
+    if (toChat) { attached.set(pane, [...(attached.get(pane) || []), path]); renderAttached(); $('#prompt-text').focus(); } else tile?.send(`\x1b[200~${path} \x1b[201~`);
   } catch (err) {
     showError(err.message, 'No se pudo subir la imagen');
   } finally { btn.disabled = false; btn.classList.remove('busy'); }
@@ -1452,7 +1480,7 @@ function renderMsg(m, prevDay) {
   const sep = day && day !== prevDay ? `<div class="day"><span>${esc(dayName(d))}</span></div>` : '';
   const time = d && !isNaN(d) ? `<time>${hhmm(d)}</time>` : '';
   const who = (nm) => `<span class="who">${nm === 'tú' ? `${time}<span class="nm">tú</span>` : `<span class="nm">${nm}</span>${time}`}</span>`;
-  if (m.role === 'user') return [`${sep}<div class="msg user${m.queued ? ' queued' : ''}">${who('tú')}<div class="bubble">${bubbleHtml(m.text)}</div></div>`, day];
+  if (m.role === 'user') return [`${sep}<div class="msg user${m.queued ? ' queued' : ''}">${who('tú')}<div class="bubble">${bubbleHtml(m.text)}${m.images?.length ? `<div class="thumbs">${m.images.map(thumb).join('')}</div>` : ''}</div></div>`, day];
   if (m.role === 'note') {
     const label = m.source === 'compact' ? 'Compactación' : m.source;
     const kb = Math.max(1, Math.round(m.text.length / 1024));
@@ -1472,7 +1500,7 @@ function renderMsg(m, prevDay) {
     if (dir) for (const x of m.text.matchAll(/(?<![\w./~-])[\w.-]+\.(?:png|jpe?g|gif|webp)(?![\w-]|\.\w)/gi)) imgs.push(dir + x[0]);
     const strip0 = [...new Set(imgs)].slice(0, 20);
     const strip = strip0.length ? `<div class="thumbs">${strip0.map(thumb).join('')}</div>` : '';
-    return [`${sep}<div class="msg claude">${who('claude')}<div class="body"><div class="prose">${md(m.text)}</div>${strip}</div></div>`, day];
+    return [`${sep}<div class="msg claude">${who('claude')}<div class="body"><div class="prose">${md(m.text)}</div>${m.summary ? '<span class="sum-tag">summary</span>' : ''}${strip}</div></div>`, day];
   }
   const t = m.tools;
   if (t.length === 1) {
@@ -1506,33 +1534,76 @@ function renderHistory(prepend) {
   linkImages(chat);
 }
 
-// Tarjeta de permiso al final del chat: la pregunta que Claude muestra en la terminal (opciones leídas de la
-// pantalla) y, si es una edición, el diff de la transcripción. Cada botón manda la misma tecla que 1/2/3.
+// Tarjeta al final del chat con lo que Claude pregunta en la terminal (leído de la pantalla): permiso, pregunta con sus
+// opciones, repaso de respuestas o cualquier otro menú. El comando o diff pendiente solo acompaña a un permiso.
 let chatPending = null;
-const optShort = (o, n) => (!o ? String(n) : /^yes$/i.test(o) ? 'Sí' : /^yes\b/i.test(o) ? 'Siempre' : /^no\b/i.test(o) ? 'No' : o.split(/[\s,(]/)[0]);
-const optLong = (o) => (/^yes$/i.test(o) ? 'Sí' : /^yes, (and )?(allow all|for this session|during this session)/i.test(o) ? 'Sí, toda la sesión'
-  : /^yes, and don.t ask again/i.test(o) ? 'Sí, no volver a preguntar' : /^no\b/i.test(o) ? 'No, explicar' : o.replace(/\s*\((shift\+tab|esc)\)\s*$/i, ''));
+const optShort = (o) => (/^yes$/i.test(o) ? 'Sí' : /^yes, and switch to auto/i.test(o) ? 'Auto' : /^yes\b/i.test(o) ? 'Siempre' : /^no\b/i.test(o) ? 'No' : o);
+const optLong = (o) => {
+  let m;
+  if (/^yes$/i.test(o)) return 'Sí';
+  if (/^yes, (and )?(allow all|for this session|during this session)/i.test(o)) return 'Sí, toda la sesión';
+  if (/^yes, and switch to auto mode/i.test(o)) return 'Sí, y pasar a modo auto';
+  if ((m = o.match(/^yes, and always allow access to (.+?)( from this project)?$/i))) return `Sí, y permitir siempre ${m[1]}`;
+  if ((m = o.match(/^yes, and don.t ask again(?: for:? (.+))?$/i))) return `Sí, no volver a preguntar${m[1] ? ` (${m[1]})` : ''}`;
+  if (/^no\b/i.test(o)) return 'No, explicar';
+  return o.replace(/\s*\((shift\+tab|esc)\)\s*$/i, '');
+};
+// Textos fijos de Claude Code; las opciones que escribió el agente van tal cual.
+const ASK_FIXED = [[/^type something\.?$/i, 'Escribir otra respuesta'], [/^chat about this\.?$/i, 'Hablarlo con Claude']];
+const REVIEW_FIXED = [[/^submit answers$/i, 'Enviar respuestas', 'Enviar'], [/^cancel$/i, 'Cancelar']];
+const optLabel = (p, o, short = false) => (p?.kind === 'permission' ? (short ? optShort : optLong)(o)
+  : (p?.kind === 'review' ? REVIEW_FIXED : p?.kind === 'ask' ? ASK_FIXED : []).filter(([re]) => re.test(o)).map(([, l, s]) => (short && s) || l)[0] || o);
+const wantsText = (p, o) => (p?.kind === 'ask' ? ASK_FIXED.some(([re]) => re.test(o)) : p?.kind === 'permission' && /^no\b/i.test(o));
+let permPane = null, permSig = '';
+
 function renderPerm() {
   const chat = $('#history-chat');
-  chat.querySelector('#perm')?.remove();
-  const s = sessionOf(currentPane);
-  const opts = s?.prompt?.options || [];
-  for (const b of document.querySelectorAll('#keys [data-k] .opt')) {
-    const n = Number(b.parentElement.dataset.k);
-    b.textContent = `\u00a0· ${optShort(opts[n - 1], n)}`;
+  const s = sessionOf(currentPane), p = s?.state === 'waiting' ? s.prompt : null;
+  const opts = p?.options || [];
+  for (const b of document.querySelectorAll('#keys .answer [data-k]')) {
+    const o = opts[Number(b.dataset.k) - 1];
+    b.classList.toggle('hidden', opts.length ? !o : Number(b.dataset.k) > 3);
+    b.title = o ? optLabel(p, o) : b.dataset.k;
   }
-  if (s?.state !== 'waiting' || chat.classList.contains('hidden')) return renderTyping();
-  const p = chatPending;
+  const atBottom = chat.scrollHeight - chat.scrollTop - chat.clientHeight < 120;
+  chat.querySelector('#perm')?.remove();
+  if (s?.state !== 'waiting' || chat.classList.contains('hidden')) { permSig = ''; return renderTyping(); }
   const base = (f) => String(f).split('/').pop();
-  const ttl = p ? `${p.name}(${esc(p.file ? base(p.file) : (p.cmd || '').slice(0, 60))})` : esc(s.prompt?.tool || 'Permiso');
-  const diff = p?.diff?.length ? `<div class="diff">${p.diff.map((l) => `<div class="${l.t === '-' ? 'del' : 'add'}">${l.t} ${esc(l.s)}</div>`).join('')}</div>`
-    : p?.cmd ? `<div class="diff"><div class="cmd">$ ${hlHtml(p.cmd, 'bash')}</div></div>` : '';
-  const q = s.prompt?.question ? `<div class="perm-q">${esc(s.prompt.question)}</div>` : '';
-  const btns = (opts.length ? opts : ['Yes', '', 'No']).map((o, i) => (o ? `<button type="button" data-k="${i + 1}" title="${esc(o)}">${i + 1} · ${esc(optLong(o))}</button>` : '')).join('');
-  chat.insertAdjacentHTML('beforeend', `<div class="mi" id="perm"><div class="msg perm"><span class="who">permiso</span><div class="card-perm">
-    <div class="perm-ttl"><span class="only-m">PERMISO · </span>${ttl}</div>${diff || q}
-    <div class="perm-acts">${btns}</div><div class="perm-hint">Responde con ${opts.map((_, i) => i + 1).join(' · ') || '1 · 2 · 3'} abajo</div></div></div></div>`);
+  const isPerm = p?.kind === 'permission', t = isPerm ? chatPending : null;
+  let who = 'pregunta', ttl, body = '';
+  if (isPerm) {
+    who = 'permiso';
+    ttl = t ? `${t.name}(${esc(t.file ? base(t.file) : (t.cmd || '').slice(0, 60))})` : esc(p.tool || 'Permiso');
+    body = t?.diff?.length ? `<div class="diff">${t.diff.map((l) => `<div class="${l.t === '-' ? 'del' : 'add'}">${l.t} ${esc(l.s)}</div>`).join('')}</div>`
+      : t?.cmd ? `<div class="diff"><div class="cmd">$ ${hlHtml(t.cmd, 'bash')}</div></div>` : '';
+    body += `<div class="perm-q">${esc(/proceed\?$/i.test(p.question) ? '¿Continuar?' : p.question)}</div>`;
+  } else if (p?.kind === 'review') {
+    ttl = esc(p.question);
+    body = `<dl class="perm-review">${p.answers.map((a) => `<dt>${esc(a.q)}</dt><dd>→ ${esc(a.a || 'sin responder')}</dd>`).join('')}</dl>`;
+  } else if (p?.options?.length) {
+    const tabs = p.tabs?.length > 1 ? `<div class="perm-tabs">${p.tabs.map((x) => `<span class="${x.done ? 'done' : ''}">${x.done ? '☒' : '☐'} ${esc(x.name)}</span>`).join('')}</div>` : '';
+    ttl = esc(p.question || 'Claude espera tu respuesta');
+    body = tabs + (p.multi ? '<div class="perm-q">Puedes marcar varias y luego continuar.</div>' : '');
+  } else {
+    // Menú que no se pudo leer: se muestra la pantalla tal cual, sin inventar opciones.
+    ttl = 'Claude espera tu respuesta';
+    body = `<pre class="perm-screen">${esc((s.preview || []).join('\n'))}</pre><div class="perm-q">Elige con ↑ ↓ y Enter, o en «Terminal».</div>`;
+  }
+  const list = p?.kind === 'ask' || p?.kind === 'menu';
+  const btn = (o, i) => {
+    const mark = p.multi && !ASK_FIXED.some(([re]) => re.test(o)) ? `<span class="chk" aria-hidden="true">${p.checked[i] ? '☑' : '☐'}</span> ` : '';
+    const d = p.details?.[i] ? `<small>${esc(p.details[i])}</small>` : '';
+    return `<button type="button" data-k="${i + 1}" title="${esc(o)}"${mark ? ` aria-pressed="${Boolean(p.checked[i])}"` : ''}><span>${i + 1} · ${mark}${esc(optLabel(p, o))}</span>${d}</button>`;
+  };
+  const btns = opts.map(btn).join('') + (p?.multi ? '<button type="button" data-k="next" class="next"><span>Continuar →</span></button>' : '');
+  chat.insertAdjacentHTML('beforeend', `<div class="mi" id="perm"><div class="msg perm"><span class="who">${who}</span><div class="card-perm">
+    <div class="perm-ttl"><span class="only-m">${who.toUpperCase()} · </span>${ttl}</div>${body}
+    ${btns ? `<div class="perm-acts${list ? ' list' : ''}${p.multi ? ' multi' : ''}">${btns}</div>` : ''}</div></div></div>`);
   renderTyping();
+  // Pregunta nueva: se baja hasta ella si ya se estaba al final.
+  const sig = `${p?.question}|${opts.join('|')}`;
+  if (atBottom && (permPane !== currentPane || sig !== permSig)) chat.scrollTop = chat.scrollHeight;
+  permPane = currentPane; permSig = sig;
 }
 
 // Indicador de espera al final del chat: desde que envías hasta que Claude contesta, y mientras trabaja o espera
@@ -1580,7 +1651,11 @@ $('#btn-hide-tools').addEventListener('click', () => {
 $('#history-chat').addEventListener('click', async (e) => {
   if (e.target.closest('#btn-history-more')) { renderHistory(true); return; }
   const key = e.target.closest('#perm [data-k]');
-  if (key) { pressKey(key.dataset.k); return; }
+  if (key) {
+    for (const b of document.querySelectorAll('#perm [data-k]')) b.disabled = true;   // hasta que el refresco traiga la pregunta siguiente
+    answer(currentPane, key.dataset.k);
+    return;
+  }
   const img = e.target.closest('.img-link');
   if (img) { e.preventDefault(); e.stopPropagation(); openImage(img.dataset.img, messageImages(img)); return; }
   const btn = e.target.closest('.copy-btn');
@@ -1678,18 +1753,21 @@ async function loadChat(keep) {
 // Mensajes enviados desde el chat que aún no aparecen en la transcripción: se ven al instante (atenuados)
 // y se recarga el chat enseguida, sin esperar al refresco de la lista.
 let sentPending = [], chatAgain = false, sentTimers = [];
-const norm = (t) => t.replace(/\s+/g, ' ').trim();
+const norm = (t) => t.replace(/\[Image #\d+\]/g, ' ').replace(/\s+/g, ' ').trim();   // Claude antepone [Image #N] por cada imagen
 function showSent() {
   const chat = $('#history-chat');
   chat.querySelectorAll('.mi.sent').forEach((x) => x.remove());
   if (chat.classList.contains('hidden')) return;
-  const seen = new Set(histMsgs.slice(-30).filter((m) => m.role === 'user').map((m) => norm(m.text)));
+  const users = histMsgs.slice(-30).filter((m) => m.role === 'user');
+  const seen = new Set(users.map((m) => norm(m.text)));
+  // Solo imágenes: sin texto que comparar, se busca un mensaje posterior al envío.
+  const arrived = (x) => (norm(x.text) ? seen.has(norm(x.text)) : users.some((m) => !norm(m.text) && Date.parse(m.ts) >= x.at - 5000));
   // Mientras Claude trabaja el mensaje espera en su cola y no llega a la transcripción hasta que lo recibe.
   const busy = ['working', 'agents', 'waiting'].includes(sessionOf(currentPane)?.state);
   const ttl = (x) => (busy && !x.text.startsWith('/') ? 30 * 60000 : 60000);
-  sentPending = sentPending.filter((x) => !seen.has(norm(x.text)) && Date.now() - x.at < ttl(x));
+  sentPending = sentPending.filter((x) => !arrived(x) && Date.now() - x.at < ttl(x));
   const follow = Date.now() - lastSentAt < 6000 || chat.scrollHeight - chat.scrollTop - chat.clientHeight < 160;
-  const html = sentPending.map((x) => `<div class="mi sent"><div class="msg user"><span class="who"><time>${hhmm(new Date(x.at))}</time><span class="nm">tú</span></span><div class="bubble">${bubbleHtml(x.text)}</div></div></div>`).join('');
+  const html = sentPending.map((x) => `<div class="mi sent"><div class="msg user"><span class="who"><time>${hhmm(new Date(x.at))}</time><span class="nm">tú</span></span><div class="bubble">${bubbleHtml(x.text)}${x.images?.length ? `<div class="thumbs">${x.images.map(thumb).join('')}</div>` : ''}</div></div></div>`).join('');
   if (html) {
     const perm = chat.querySelector('#perm');
     if (perm) perm.insertAdjacentHTML('beforebegin', html); else chat.insertAdjacentHTML('beforeend', html);
@@ -1697,8 +1775,8 @@ function showSent() {
   renderTyping();
   if (html && follow) chat.scrollTop = chat.scrollHeight;
 }
-function sentToChat(text) {
-  sentPending.push({ text, at: Date.now() });
+function sentToChat(text, images = []) {
+  sentPending.push({ text, images, at: Date.now() });
   lastSentAt = Date.now();
   showSent();
   sentTimers.forEach(clearTimeout);
