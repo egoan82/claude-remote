@@ -338,6 +338,8 @@ const EMPTY_HINT = $('#term-empty .hint').innerHTML;
 let tiles = [], focused = null, currentPane = null;
 let split = []; // paneles elegidos para verse juntos (solo escritorio)
 
+const IS_MAC = /Mac|iP(hone|ad|od)/.test(navigator.platform);
+
 class Tile {
   constructor(pane) {
     this.pane = pane;
@@ -355,6 +357,9 @@ class Tile {
     this.term.loadAddon(this.fit);
     this.term.open(this.el.querySelector('.tile-term'));
     this.term.onData((d) => this.send(d));
+    this.term.parser.registerOscHandler(52, (d) => { copyOsc52(d); return true; });
+    // xterm convierte Ctrl+V en \x16 y cancela el pegado: se lo deja al navegador, que dispara «paste».
+    this.term.attachCustomKeyEventHandler((e) => IS_MAC || !(e.ctrlKey && !e.altKey && !e.shiftKey && !e.metaKey && e.code === 'KeyV'));
     this.term.registerLinkProvider({ provideLinks: (y, cb) => imageLinks(this.term, y, cb) });
     this.term.textarea?.addEventListener('focus', () => focusTile(this));
     this.el.addEventListener('pointerdown', (e) => { if (!e.target.closest('.tile-close')) focusTile(this); });
@@ -1111,6 +1116,19 @@ async function copyText(text, host) {
   return ok;
 }
 
+// Claude copia la selección con `tmux load-buffer -w`, y tmux la manda como OSC 52 («destino;base64») al terminal que
+// lo muestra. Solo se escribe el portapapeles: las consultas («?») se ignoran para no entregar su contenido.
+async function copyOsc52(data) {
+  const b64 = data.slice(data.indexOf(';') + 1);
+  if (!b64 || b64 === '?') return;
+  let text;
+  try { text = new TextDecoder().decode(Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))); } catch { return; }
+  const active = document.activeElement;
+  const ok = await copyText(text, document.body);
+  if (document.activeElement !== active) active?.focus?.({ preventScroll: true }); // execCommand se lleva el foco
+  flash(ok ? 'Copiado' : 'No se pudo copiar');
+}
+
 // ---------------- resaltado de código (highlight.js) ----------------
 // hljs escapa todo lo que no son sus propios <span>; si falta la librería, no conoce el lenguaje o el bloque es enorme,
 // queda como texto escapado.
@@ -1520,14 +1538,18 @@ function showSent() {
   chat.querySelectorAll('.mi.sent').forEach((x) => x.remove());
   if (chat.classList.contains('hidden')) return;
   const seen = new Set(histMsgs.slice(-30).filter((m) => m.role === 'user').map((m) => norm(m.text)));
-  sentPending = sentPending.filter((x) => !seen.has(norm(x.text)) && Date.now() - x.at < 60000);
+  // Mientras Claude trabaja el mensaje espera en su cola y no llega a la transcripción hasta que lo recibe.
+  const busy = ['working', 'agents', 'waiting'].includes(sessionOf(currentPane)?.state);
+  const ttl = (x) => (busy && !x.text.startsWith('/') ? 30 * 60000 : 60000);
+  sentPending = sentPending.filter((x) => !seen.has(norm(x.text)) && Date.now() - x.at < ttl(x));
+  const follow = Date.now() - lastSentAt < 6000 || chat.scrollHeight - chat.scrollTop - chat.clientHeight < 160;
   const html = sentPending.map((x) => `<div class="mi sent"><div class="msg user"><span class="who"><time>${hhmm(new Date(x.at))}</time><span class="nm">tú</span></span><div class="bubble">${bubbleHtml(x.text)}</div></div></div>`).join('');
   if (html) {
     const perm = chat.querySelector('#perm');
     if (perm) perm.insertAdjacentHTML('beforebegin', html); else chat.insertAdjacentHTML('beforeend', html);
   }
   renderTyping();
-  if (html) chat.scrollTop = chat.scrollHeight;
+  if (html && follow) chat.scrollTop = chat.scrollHeight;
 }
 function sentToChat(text) {
   sentPending.push({ text, at: Date.now() });
