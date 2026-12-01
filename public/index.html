@@ -159,10 +159,16 @@
   <dialog id="viewer">
     <header class="bar">
       <h1><span id="viewer-name"></span></h1>
+      <span id="viewer-count" class="hidden"></span>
       <button class="ghost icon" id="btn-viewer-download" aria-label="Descargar" title="Descargar"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/><path d="M12 15V3"/></svg></button>
       <button class="ghost icon" id="btn-close-viewer" aria-label="Cerrar"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button>
     </header>
-    <div id="viewer-body"><img id="viewer-img" alt=""><p id="viewer-err" class="hidden"></p></div>
+    <div id="viewer-body">
+      <img id="viewer-img" alt="" draggable="false"><p id="viewer-err" class="hidden"></p>
+      <button class="ghost icon" id="viewer-prev" aria-label="Imagen anterior"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg></button>
+      <button class="ghost icon" id="viewer-next" aria-label="Imagen siguiente"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg></button>
+    </div>
+    <div id="viewer-strip" class="hidden"></div>
   </dialog>
 
   <!-- Ayuda de las teclas -->

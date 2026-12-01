@@ -184,6 +184,7 @@ async function refresh() {
   const asked = Date.now();
   try {
     const list = await api('/api/sessions');
+    const before = sessionOf(currentPane);
     lastSessions = list;
     $('#status').textContent = '';
     $('#list-foot').classList.remove('off');
@@ -195,8 +196,8 @@ async function refresh() {
     const alive = new Set(list.map((s) => s.pane));
     if (openTabs.some((p) => !alive.has(p))) { openTabs = openTabs.filter((p) => alive.has(p) || tiles.some((t) => t.pane === p && t.born >= asked)); saveTabs(); }
     // Igual con la vista recordada: tmux reusa los números de panel al reiniciarse.
-    const stale = [...chatPanes].filter((p) => !alive.has(p) && !tiles.some((t) => t.pane === p));
-    if (stale.length) { stale.forEach((p) => chatPanes.delete(p)); saveChatPanes(); }
+    const stale = Object.keys(paneViews).filter((p) => !alive.has(p) && !tiles.some((t) => t.pane === p));
+    if (stale.length) { stale.forEach((p) => delete paneViews[p]); savePaneViews(); }
     // Una terminal cuyo panel ya no existe (se cerró) sale de la vista en vez de reintentar para siempre.
     // Solo las abiertas antes de pedir la lista: una recién creada aún puede no venir en ella.
     const gone = tiles.filter((t) => t.born < asked && !list.some((s) => s.pane === t.pane)).map((t) => t.pane);
@@ -205,6 +206,9 @@ async function refresh() {
     $('#term-empty .hint').innerHTML = list.length ? EMPTY_HINT : 'Crea una con “+” o lanza <code>ct</code> en la laptop.';
     if ($('#switcher').open) renderSwitcher();
     updateTermInfo();
+    // Claude arrancó (o se retomó) en la sesión que se está viendo: pasa al chat si no se eligió vista.
+    const cur = sessionOf(currentPane);
+    if (before && cur && noClaude(before) && !noClaude(cur) && viewOf(currentPane) !== sessionView) setView(viewOf(currentPane), false);
     chatOnRefresh();
   } catch (err) {
     $('#status').textContent = connError(err);
@@ -454,33 +458,158 @@ function imageLinks(term, y, cb) {
   for (const m of text.matchAll(IMG_RE)) {
     const start = pos[m.index], end = pos[m.index + m[0].length - 1];
     if (start.y > y || end.y < y) continue;
-    links.push({ range: { start, end }, text: m[0], decorations: { underline: true, pointerCursor: true }, activate: () => openImage(m[0]) });
+    links.push({ range: { start, end }, text: m[0], decorations: { underline: true, pointerCursor: true }, activate: () => openImage(m[0], termImages(term)) });
   }
   cb(links.length ? links : undefined);
 }
 
-let viewerPath = '';
-function openImage(p) {
-  viewerPath = p;
+// Visor: al abrir una imagen se arma una galería con las de ese mensaje del chat (o las de la terminal). Se pasa de una
+// a otra deslizando, con las flechas o con las miniaturas, sin cerrarlo.
+const gallery = { list: [], i: 0 };
+const imgUrl = (p) => `/api/image?path=${encodeURIComponent(p)}`;
+const uniq = (list) => [...new Set(list)];
+
+// Imágenes del mensaje al que pertenece el enlace, en orden. Las de partes plegadas u ocultas no cuentan.
+const messageImages = (link) => uniq([...link.closest('.mi').querySelectorAll('.img-link')]
+  .filter((el) => el.checkVisibility?.() ?? true).map((el) => el.dataset.img));
+
+// Imágenes que aparecen en una terminal, en orden (une las filas que xterm partió).
+function termImages(term) {
+  const buf = term.buffer.active;
+  let text = '';
+  for (let r = 0; r < buf.length; r++) {
+    const line = buf.getLine(r);
+    text += (r && !line.isWrapped ? '\n' : '') + line.translateToString(!buf.getLine(r + 1)?.isWrapped);
+  }
+  return uniq([...text.matchAll(IMG_RE)].map((m) => m[0]));
+}
+
+function openImage(p, list = [p]) {
+  gallery.list = list.includes(p) ? list : [p];
+  const many = gallery.list.length > 1;
+  for (const id of ['#viewer-prev', '#viewer-next', '#viewer-count', '#viewer-strip']) $(id).classList.toggle('hidden', !many);
+  $('#viewer-strip').innerHTML = many ? gallery.list.map((f, i) => `<button type="button" data-i="${i}" title="${esc(f)}" aria-label="${esc(f.split('/').pop())}"><img loading="lazy" alt="" src="${esc(imgUrl(f))}"></button>`).join('') : '';
+  if (!$('#viewer').open) $('#viewer').showModal();
+  showImage(gallery.list.indexOf(p));
+}
+
+function showImage(i) {
+  const n = gallery.list.length;
+  gallery.i = (i + n) % n;
+  const p = gallery.list[gallery.i];
   const img = $('#viewer-img'), err = $('#viewer-err');
   $('#viewer-name').textContent = p.split('/').pop();
   $('#viewer-name').title = p;
-  err.classList.add('hidden'); img.classList.remove('hidden', 'zoom');
+  $('#viewer-count').textContent = `${gallery.i + 1} / ${n}`;
+  for (const b of $('#viewer-strip').children) {
+    const on = Number(b.dataset.i) === gallery.i;
+    b.setAttribute('aria-current', String(on));
+    if (on) b.scrollIntoView({ block: 'nearest', inline: 'center' });
+  }
+  err.classList.add('hidden'); img.classList.remove('hidden'); img.classList.add('loading');
+  zoomReset();
+  const src = `${imgUrl(p)}&t=${Date.now()}`;
+  img.onload = () => img.classList.remove('loading');
   img.onerror = async () => {
     img.classList.add('hidden');
     let msg = 'No se pudo cargar la imagen';
-    try { msg = (await (await fetch(img.src)).json()).error || msg; } catch { /* sin detalle */ }
+    try { msg = (await (await fetch(src)).json()).error || msg; } catch { /* sin detalle */ }
+    if (gallery.list[gallery.i] !== p) return; // ya se pasó a otra
     err.textContent = `${msg}: ${p}`; err.classList.remove('hidden');
   };
-  img.src = `/api/image?path=${encodeURIComponent(p)}&t=${Date.now()}`;
-  $('#viewer').showModal();
+  img.src = src;
 }
-// Tocar la imagen alterna entre ajustada a la pantalla y tamaño real (con scroll).
-$('#viewer-img').addEventListener('click', (e) => e.currentTarget.classList.toggle('zoom'));
+const stepImage = (d) => { if (gallery.list.length > 1) showImage(gallery.i + d); };
+
+// Zoom: pellizco, rueda, +/- o un toque (alterna entre ajustada y ampliada). Ampliada, arrastrar la mueve.
+const zoom = { s: 1, x: 0, y: 0 };
+const MAX_ZOOM = 10;
+function zoomPaint(dx = 0) {
+  const img = $('#viewer-img'), box = $('#viewer-body');
+  const mx = Math.max(0, (img.offsetWidth * zoom.s - box.clientWidth) / 2), my = Math.max(0, (img.offsetHeight * zoom.s - box.clientHeight) / 2);
+  zoom.x = Math.min(mx, Math.max(-mx, zoom.x)); zoom.y = Math.min(my, Math.max(-my, zoom.y));
+  img.style.transform = zoom.s === 1 && !dx ? '' : `translate(${zoom.x + dx}px, ${zoom.y}px) scale(${zoom.s})`;
+  img.classList.toggle('zoom', zoom.s > 1);
+}
+function zoomReset() { zoom.s = 1; zoom.x = zoom.y = 0; zoomPaint(); }
+// (px, py): punto que queda fijo, medido desde el centro del visor.
+function zoomTo(s, px = 0, py = 0) {
+  s = Math.min(MAX_ZOOM, Math.max(1, s));
+  const k = s / zoom.s;
+  zoom.x = px - (px - zoom.x) * k; zoom.y = py - (py - zoom.y) * k; zoom.s = s;
+  zoomPaint();
+}
+const fromCenter = (x, y) => { const r = $('#viewer-body').getBoundingClientRect(); return [x - r.left - r.width / 2, y - r.top - r.height / 2]; };
+
+const fingers = new Map(); // pointerId → última posición
+let drag = null;           // gesto en curso
+const pinch = () => {
+  const [a, b] = [...fingers.values()];
+  return { d: Math.hypot(a.x - b.x, a.y - b.y) || 1, x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+};
+$('#viewer-body').addEventListener('pointerdown', (e) => {
+  if (e.button || e.target.closest('button') || fingers.size > 1) return;
+  e.currentTarget.setPointerCapture(e.pointerId);
+  fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (fingers.size === 1) drag = { x0: e.clientX, y0: e.clientY, t: Date.now(), moved: false, multi: false, onImg: e.target.id === 'viewer-img' };
+  else { drag.multi = true; drag.pinch = pinch(); zoomPaint(); }
+});
+$('#viewer-body').addEventListener('pointermove', (e) => {
+  const was = fingers.get(e.pointerId);
+  if (!was || !drag) return;
+  const at = { x: e.clientX, y: e.clientY };
+  fingers.set(e.pointerId, at);
+  if (fingers.size === 2) {
+    const now = pinch(), old = drag.pinch;
+    zoom.x += now.x - old.x; zoom.y += now.y - old.y;
+    zoomTo(zoom.s * now.d / old.d, ...fromCenter(now.x, now.y));
+    drag.pinch = now;
+    return;
+  }
+  const dx = at.x - drag.x0;
+  if (Math.hypot(dx, at.y - drag.y0) > 8) drag.moved = true;
+  if (!drag.moved) return;
+  if (zoom.s > 1) { zoom.x += at.x - was.x; zoom.y += at.y - was.y; zoomPaint(); }
+  else if (!drag.multi && gallery.list.length > 1) zoomPaint(dx);
+});
+function fingerUp(e) {
+  if (!fingers.delete(e.pointerId) || fingers.size) return;
+  const g = drag; drag = null;
+  const dx = e.clientX - g.x0, dy = e.clientY - g.y0;
+  if (zoom.s === 1) zoomPaint(); // vuelve a su sitio si no se pasó de imagen
+  if (e.type === 'pointercancel' || g.multi) return;
+  if (!g.moved) {
+    if (!g.onImg) return;
+    const img = $('#viewer-img');
+    if (zoom.s > 1) zoomReset();
+    else zoomTo(Math.max(2, Math.min(5, img.naturalWidth / (img.offsetWidth || 1))), ...fromCenter(e.clientX, e.clientY));
+  } else if (zoom.s === 1 && Math.abs(dx) > Math.abs(dy) && Math.abs(dx) > (Date.now() - g.t < 300 ? 30 : 80)) stepImage(dx < 0 ? 1 : -1);
+}
+$('#viewer-body').addEventListener('pointerup', fingerUp);
+$('#viewer-body').addEventListener('pointercancel', fingerUp);
+$('#viewer-body').addEventListener('wheel', (e) => {
+  e.preventDefault();
+  zoomTo(zoom.s * Math.exp(-e.deltaY * (e.deltaMode ? 0.05 : 0.002)), ...fromCenter(e.clientX, e.clientY));
+}, { passive: false });
+$('#viewer-prev').addEventListener('click', () => stepImage(-1));
+$('#viewer-next').addEventListener('click', () => stepImage(1));
+$('#viewer-strip').addEventListener('click', (e) => { const b = e.target.closest('button'); if (b) showImage(Number(b.dataset.i)); });
+$('#viewer').addEventListener('keydown', (e) => {
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
+  if (e.key === 'ArrowLeft') stepImage(-1);
+  else if (e.key === 'ArrowRight') stepImage(1);
+  else if (e.key === '+' || e.key === '=') zoomTo(zoom.s * 1.4);
+  else if (e.key === '-') zoomTo(zoom.s / 1.4);
+  else if (e.key === '0') zoomReset();
+  else return;
+  e.preventDefault();
+});
+$('#viewer').addEventListener('close', () => { fingers.clear(); drag = null; $('#viewer-strip').innerHTML = ''; });
+window.addEventListener('resize', () => { if ($('#viewer').open) zoomPaint(); });
 $('#btn-close-viewer').addEventListener('click', () => $('#viewer').close());
 $('#btn-viewer-download').addEventListener('click', () => {
   const a = document.createElement('a');
-  a.href = $('#viewer-img').src; a.download = viewerPath.split('/').pop();
+  a.href = $('#viewer-img').src; a.download = gallery.list[gallery.i].split('/').pop();
   document.body.append(a); a.click(); a.remove();
 });
 
@@ -561,7 +690,7 @@ function focusTile(t) {
   if (v !== sessionView) setView(v, false); else if (v === 'chat') loadChat(false);
   if (DESK.matches) {
     history.replaceState({ pane: t.pane }, '', `?pane=${encodeURIComponent(t.pane)}`);
-    if (document.activeElement !== t.term.textarea && !document.activeElement?.closest('#prompt')) t.term.focus();
+    if (document.activeElement !== t.term.textarea && !document.activeElement?.closest('#prompt')) (sessionView === 'chat' ? $('#prompt-text') : t.term).focus();
   }
 }
 
@@ -786,7 +915,7 @@ $('#btn-end').addEventListener('click', async () => {
   if (!(await askConfirm({ title: '¿Terminar la sesión de Claude?', body: `Se envía /exit. Queda la terminal con el comando para retomar la conversación.${aviso}`, ok: 'Terminar', danger: true }))) return;
   // Esc cancela lo que esté en curso; Ctrl+U borra lo que haya en la caja de Claude.
   if (busy) sendInput('\x1b');
-  setTimeout(() => { sendInput('\x15'); sendText('/exit'); $('#btn-end').classList.add('hidden'); $('#prompt-text').placeholder = 'Escribe un comando…'; setView('term'); }, busy ? 400 : 0);
+  setTimeout(() => { sendInput('\x15'); sendText('/exit'); $('#btn-end').classList.add('hidden'); $('#prompt-text').placeholder = 'Escribe un comando…'; setView('term', false); }, busy ? 400 : 0);
   loadRelaunch(currentPane, 6);
 });
 
@@ -1453,7 +1582,7 @@ $('#history-chat').addEventListener('click', async (e) => {
   const key = e.target.closest('#perm [data-k]');
   if (key) { pressKey(key.dataset.k); return; }
   const img = e.target.closest('.img-link');
-  if (img) { e.preventDefault(); e.stopPropagation(); openImage(img.dataset.img); return; }
+  if (img) { e.preventDefault(); e.stopPropagation(); openImage(img.dataset.img, messageImages(img)); return; }
   const btn = e.target.closest('.copy-btn');
   if (!btn) return;
   e.preventDefault(); e.stopPropagation();
@@ -1472,11 +1601,12 @@ $('#btn-history-end').addEventListener('click', () => { const c = $('#history-ch
 
 // ---------------- vista Terminal | Chat ----------------
 // El chat es una vista hermana de la terminal (el WebSocket sigue abierto). Cada sesión recuerda la suya
-// en este dispositivo (solo se guardan las que están en chat); sin elegir, se abre la terminal.
-let chatPanes = new Set();
-try { chatPanes = new Set(JSON.parse(store.get('chatPanes', '[]'))); } catch { /* valor roto */ }
-const saveChatPanes = () => store.set('chatPanes', JSON.stringify([...chatPanes]));
-const viewOf = (pane) => (chatPanes.has(pane) ? 'chat' : 'term');
+// en este dispositivo (solo si se eligió); sin elegir, se abre el chat, o la terminal si no hay Claude corriendo.
+let paneViews = {};
+try { paneViews = JSON.parse(store.get('paneViews', '{}')) || {}; } catch { /* valor roto */ }
+const savePaneViews = () => store.set('paneViews', JSON.stringify(paneViews));
+const noClaude = (s) => s?.state === 'term' || s?.state === 'ended';
+const viewOf = (pane) => paneViews[pane] || (noClaude(sessionOf(pane)) ? 'term' : 'chat');
 let sessionView = 'term';   // la vista de la sesión con el foco
 let chatPane = null, chatBusy = false, chatAt = 0, chatSig = '', chatStarting = false;
 
@@ -1484,7 +1614,7 @@ function setView(v, save = true) {
   if (v === 'chat' && DESK.matches && tiles.length > 1) { v = 'term'; save = false; }
   const changed = v !== sessionView || $('#term-view').dataset.view !== v;
   sessionView = v;
-  if (save && currentPane) { if (v === 'chat') chatPanes.add(currentPane); else chatPanes.delete(currentPane); saveChatPanes(); }
+  if (save && currentPane) { paneViews[currentPane] = v; savePaneViews(); }
   $('#term-view').dataset.view = v;
   for (const b of $('#view-seg').children) b.setAttribute('aria-pressed', String(b.dataset.view === v));
   $('#btn-history').classList.toggle('on', v === 'chat' && tiles.length > 0);

@@ -502,9 +502,18 @@ button.srow { cursor: pointer; }
 /* Visor de imágenes */
 #viewer .bar h1 { flex: 1; min-width: 0; }
 #viewer-name { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 600 14px var(--mono); }
-#viewer-body { flex: 1; min-height: 0; overflow: auto; display: flex; padding: 12px; }
-#viewer-img { margin: auto; max-width: 100%; max-height: 100%; object-fit: contain; cursor: zoom-in; border-radius: 4px; }
-#viewer-img.zoom { max-width: none; max-height: none; cursor: zoom-out; }
+#viewer-count { color: var(--muted); font: 500 12px var(--mono); white-space: nowrap; }
+#viewer-body { position: relative; flex: 1; min-height: 0; overflow: hidden; display: flex; padding: 12px; touch-action: none; user-select: none; -webkit-user-select: none; }
+#viewer-img { margin: auto; max-width: 100%; max-height: 100%; object-fit: contain; cursor: zoom-in; border-radius: 4px; -webkit-touch-callout: none; }
+#viewer-img.zoom { cursor: grab; }
+#viewer-img.loading { opacity: .35; }
+#viewer-prev, #viewer-next { position: absolute; top: 50%; transform: translateY(-50%); background: var(--surface2); border: 1px solid var(--line); border-radius: 50%; opacity: .85; }
+#viewer-prev { left: 8px; }
+#viewer-next { right: 8px; }
+#viewer-strip { flex: none; display: flex; gap: 6px; overflow-x: auto; padding: 8px 12px; border-top: 1px solid var(--line); }
+#viewer-strip button { flex: none; width: 56px; height: 56px; min-height: 0; padding: 0; overflow: hidden; border: 2px solid transparent; border-radius: 6px; background: var(--surface2); opacity: .6; }
+#viewer-strip button[aria-current="true"] { border-color: var(--accent); opacity: 1; }
+#viewer-strip img { display: block; width: 100%; height: 100%; object-fit: cover; }
 #viewer-err { margin: auto; color: var(--muted); text-align: center; word-break: break-all; }
 
 /* Comandos guardados */

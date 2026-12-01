@@ -233,7 +233,8 @@ const shot = async (name, { phone = true, sessions, term, act } = {}) => {
   await page.screenshot({ path: path.join(OUT, `${name}.png`) });
   await ctx.close();
 };
-const openTerm = async (page, pane = '%1') => { await page.click(`#sessions .card[data-pane="${pane}"]`); await page.waitForSelector('#term-view:not(.hidden) .xterm'); await page.waitForTimeout(900); };
+// Sessions open in chat by default, so the terminal is picked explicitly.
+const openTerm = async (page, pane = '%1') => { await page.click(`#sessions .card[data-pane="${pane}"]`); await page.click('#view-seg [data-view="term"]'); await page.waitForSelector('#term-view:not(.hidden) .xterm'); await page.waitForTimeout(900); };
 // Chat view (sibling of the terminal inside #term-view), switched with the Terminal | Chat segment.
 const openChat = async (page, { pane = '%1', scroll = 'bottom', expand = false } = {}) => {
   await openTerm(page, pane);
