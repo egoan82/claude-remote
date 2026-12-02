@@ -686,6 +686,7 @@ function showPanes(panes, focusPane) {
 function focusTile(t) {
   if (!t || focused === t) return;
   focused = t;
+  if (t.pane !== currentPane) swapDraft(t.pane);
   currentPane = t.pane;
   for (const x of tiles) x.el.classList.toggle('focus', x === t);
   const s = sessionOf(t.pane);
@@ -886,6 +887,7 @@ function closeGone(gone) {
 }
 
 function closeTerms() {
+  swapDraft(null);
   for (const t of tiles) t.destroy();
   tiles = []; focused = null; currentPane = null; split = [];
   layout();
@@ -921,7 +923,7 @@ $('#btn-end').addEventListener('click', async () => {
   const s = lastSessions.find((x) => x.pane === currentPane);
   const busy = s?.state === 'working' || s?.state === 'waiting' || s?.state === 'agents';
   const aviso = busy ? '\n\nOjo: se cancela lo que esté haciendo o preguntando.' : '';
-  if (!(await askConfirm({ title: '¿Terminar la sesión de Claude?', body: `Se envía /exit. Queda la terminal con el comando para retomar la conversación.${aviso}`, ok: 'Terminar', danger: true }))) return;
+  if (!(await askConfirm({ title: `¿Terminar ${s?.title || s?.project || 'la sesión de Claude'}?`, body: `${s?.target ? `${s.target}\n` : ''}Se envía /exit. Queda la terminal con el comando para retomar la conversación.${aviso}`, ok: 'Terminar', danger: true }))) return;
   // Esc cancela lo que esté en curso; Ctrl+U borra lo que haya en la caja de Claude.
   if (busy) sendInput('\x1b');
   setTimeout(() => { sendInput('\x15'); sendText('/exit'); $('#btn-end').classList.add('hidden'); $('#prompt-text').placeholder = 'Escribe un comando…'; setView('term', false); }, busy ? 400 : 0);
@@ -1070,6 +1072,7 @@ $('#prompt').addEventListener('submit', (e) => {
   if (focused?.ws?.readyState !== 1) { flash('Sin conexión: no se envió'); return; }
   sendText(text, imgs);
   ta.value = ''; ta.style.height = '';
+  drafts.delete(currentPane);
   attached.delete(currentPane); renderAttached();
   // La respuesta escrita a una pregunta no llega a la transcripción como mensaje tuyo: no se deja atenuada.
   const cur = sessionOf(currentPane);
@@ -1205,6 +1208,14 @@ $('#snippet-form').addEventListener('submit', async (e) => {
 // Imagen: se sube a la laptop. En Terminal su ruta se pega enseguida en Claude, que la adjunta como [Image #N]; en Chat
 // queda como miniatura sobre el cuadro de texto (por sesión, se puede quitar) y se manda con el mensaje.
 const attached = new Map();   // panel → rutas
+// Borrador del cuadro de texto por panel: al cambiar de sesión no se arrastra lo escrito a otra.
+const drafts = new Map();     // panel → texto
+function swapDraft(next) {
+  const ta = $('#prompt-text');
+  if (currentPane) { if (ta.value) drafts.set(currentPane, ta.value); else drafts.delete(currentPane); }
+  ta.value = (next && drafts.get(next)) || '';
+  ta.style.height = ''; if (ta.value) ta.style.height = `${ta.scrollHeight}px`;
+}
 function renderAttached() {
   const list = attached.get(currentPane) || [];
   $('#attached').classList.toggle('hidden', !list.length);
@@ -1488,7 +1499,8 @@ function renderMsg(m, prevDay) {
   }
   if (m.role === 'files') {
     const isImg = (f) => /\.(png|jpe?g|gif|webp)$/i.test(f);
-    const items = m.files.map((f) => (isImg(f) ? thumb(f) : `<span class="file" title="${esc(f)}">${esc(f.split('/').pop())}</span>`)).join('');
+    const fileUrl = (f) => `/api/panes/${encodeURIComponent(currentPane)}/file?path=${encodeURIComponent(f)}`;
+    const items = m.files.map((f) => (isImg(f) ? thumb(f) : `<a class="file" href="${esc(fileUrl(f))}" target="_blank" rel="noopener" title="${esc(f)}">${esc(f.split('/').pop())}</a>`)).join('');
     const cap = m.caption || (m.seen ? 'Capturas que revisó' : '');
     return [`${sep}<div class="msg claude">${who('claude')}<div class="body">${cap ? `<div class="prose"><p>${esc(cap)}</p></div>` : ''}<div class="thumbs">${items}</div></div></div>`, day];
   }

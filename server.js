@@ -174,6 +174,29 @@ function serveImage(res, raw) {
   fs.createReadStream(file).pipe(res);
 }
 
+// Archivos que Claude te mandó con SendUserFile (PDF, etc.). Solo los que figuran en la transcripción
+// de ese panel: no sirve cualquier ruta de la laptop. Los PDF se abren en el navegador; el resto se descarga.
+const FILE_MIME = { '.pdf': 'application/pdf', ...IMAGE_MIME };
+
+function serveSentFile(res, list, raw) {
+  const sent = (list || []).some((m) => m.role === 'files' && !m.seen && m.files.includes(raw));
+  if (!sent) return send(res, 404, { error: 'archivo no enviado en esta sesión' });
+  const p = String(raw).replace(/^~(?=\/)/, os.homedir());
+  if (!path.isAbsolute(p)) return send(res, 400, { error: 'ruta inválida' });
+  let file, st;
+  try { file = fs.realpathSync(p); st = fs.statSync(file); } catch { return send(res, 404, { error: 'ya no existe' }); }
+  if (!st.isFile()) return send(res, 404, { error: 'no es un archivo' });
+  if (st.size > 100 * 1024 * 1024) return send(res, 413, { error: 'archivo muy grande' });
+  const type = FILE_MIME[path.extname(file).toLowerCase()];
+  const name = path.basename(p).replace(/["\\\r\n]/g, '_');
+  res.writeHead(200, {
+    'content-type': type || 'application/octet-stream', 'content-length': st.size, 'cache-control': 'no-store',
+    'x-content-type-options': 'nosniff',
+    'content-disposition': `${type ? 'inline' : 'attachment'}; filename="${name.replace(/[^\x20-\x7e]/g, '_')}"; filename*=UTF-8''${encodeURIComponent(name)}`,
+  });
+  fs.createReadStream(file).pipe(res);
+}
+
 // Textos de aviso de Claude Code (vienen en inglés) traducidos para el push.
 function translate(msg) {
   if (!msg) return 'Claude necesita tu atención';
@@ -302,6 +325,12 @@ async function route(req, res) {
     }
     const text = transcript.render(pid) ?? await tmux.history(pane);
     return send(res, 200, text, 'text/plain; charset=utf-8');
+  }
+
+  const sentFile = p.match(/^\/api\/panes\/(%25\d+|%\d+)\/file$/);
+  if (sentFile && req.method === 'GET') {
+    const pid = await tmux.claudePid(decodeURIComponent(sentFile[1])).catch(() => 0);
+    return serveSentFile(res, transcript.messages(pid), url.searchParams.get('path'));
   }
 
   if (p === '/api/upload' && req.method === 'POST') return send(res, 201, { path: await saveImage(req) });

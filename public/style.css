@@ -306,7 +306,9 @@ kbd { font: 600 12px var(--mono); background: var(--surface2); border: 1px solid
 .thumbs { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; }
 .thumbs .thumb { width: 104px; height: 104px; min-height: 0; padding: 0; overflow: hidden; border-radius: 6px; border: 1px solid var(--line); background: var(--surface); }
 .thumbs .thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
-.thumbs .file { font: 12px var(--mono); color: var(--muted); padding: 6px 10px; border: 1px solid var(--line); border-radius: 6px; }
+.thumbs .file { font: 12px var(--mono); color: var(--muted); padding: 6px 10px; border: 1px solid var(--line); border-radius: 6px; text-decoration: none; align-self: flex-start; }
+.thumbs a.file { color: var(--accent); }
+.thumbs a.file:hover { border-color: var(--accent); }
 
 .sum-tag { font: 500 11px var(--mono); color: var(--muted); }
 
