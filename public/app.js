@@ -1500,7 +1500,12 @@ function renderMsg(m, prevDay) {
   if (m.role === 'files') {
     const isImg = (f) => /\.(png|jpe?g|gif|webp)$/i.test(f);
     const fileUrl = (f) => `/api/panes/${encodeURIComponent(currentPane)}/file?path=${encodeURIComponent(f)}`;
-    const items = m.files.map((f) => (isImg(f) ? thumb(f) : `<a class="file" href="${esc(fileUrl(f))}" target="_blank" rel="noopener" title="${esc(f)}">${esc(f.split('/').pop())}</a>`)).join('');
+    const fileCard = (f) => {
+      const name = f.split('/').pop(), ext = (name.match(/\.(\w{1,5})$/)?.[1] || '').toLowerCase();
+      return `<a class="file" href="${esc(fileUrl(f))}" target="_blank" rel="noopener" title="${esc(f)}" data-ext="${esc(ext)}">`
+        + `<span class="file-ic">${icon('file')}${ext ? `<b>${esc(ext.toUpperCase())}</b>` : ''}</span><span class="file-nm">${esc(name)}</span></a>`;
+    };
+    const items = m.files.map((f) => (isImg(f) ? thumb(f) : fileCard(f))).join('');
     const cap = m.caption || (m.seen ? 'Capturas que revisó' : '');
     return [`${sep}<div class="msg claude">${who('claude')}<div class="body">${cap ? `<div class="prose"><p>${esc(cap)}</p></div>` : ''}<div class="thumbs">${items}</div></div></div>`, day];
   }

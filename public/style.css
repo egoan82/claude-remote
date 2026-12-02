@@ -306,9 +306,13 @@ kbd { font: 600 12px var(--mono); background: var(--surface2); border: 1px solid
 .thumbs { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; }
 .thumbs .thumb { width: 104px; height: 104px; min-height: 0; padding: 0; overflow: hidden; border-radius: 6px; border: 1px solid var(--line); background: var(--surface); }
 .thumbs .thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
-.thumbs .file { font: 12px var(--mono); color: var(--muted); padding: 6px 10px; border: 1px solid var(--line); border-radius: 6px; text-decoration: none; align-self: flex-start; }
-.thumbs a.file { color: var(--accent); }
-.thumbs a.file:hover { border-color: var(--accent); }
+.thumbs .file { width: 104px; height: 104px; box-sizing: border-box; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; padding: 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); color: var(--text); text-decoration: none; --ext: var(--accent); }
+.thumbs .file[data-ext="pdf"] { --ext: var(--danger); --ext-ink: #fff; }
+.thumbs .file:hover, .thumbs .file:focus-visible { border-color: var(--ext); }
+.thumbs .file-ic { position: relative; display: block; width: 40px; height: 40px; color: var(--muted); }
+.thumbs .file-ic .i { width: 40px; height: 40px; fill: none; stroke: currentColor; stroke-width: 1.5; }
+.thumbs .file-ic b { position: absolute; left: 50%; bottom: 5px; transform: translateX(-50%); padding: 1px 4px; border-radius: 3px; background: var(--ext); color: var(--ext-ink, var(--accent-ink)); font: 700 9px/1.2 var(--font); letter-spacing: .04em; }
+.thumbs .file-nm { max-width: 100%; font: 11px/1.25 var(--mono); color: var(--text); text-align: center; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 
 .sum-tag { font: 500 11px var(--mono); color: var(--muted); }
 
