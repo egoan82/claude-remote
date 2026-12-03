@@ -226,6 +226,10 @@ kbd { font: 600 12px var(--mono); background: var(--surface2); border: 1px solid
 .msg.claude .who time::before { content: " · "; }
 .msg.perm .who { display: none; }
 .msg.tools .who, .msg.note .who { display: none; }
+.msg.peer .who { display: block; margin-bottom: 6px; text-transform: uppercase; letter-spacing: .04em; }
+.msg.peer .who time::before { content: " · "; }
+.msg.peer .body { padding: 2px 0 2px 12px; border-left: 3px solid color-mix(in oklch, var(--accent) 45%, transparent); }
+.msg.peer.in .body { border-left-color: var(--muted); }
 .prose { font-size: 15px; line-height: 1.6; overflow-wrap: anywhere; }
 .prose > :first-child { margin-top: 0; } .prose > :last-child { margin-bottom: 0; }
 .prose p { margin: 0 0 10px; }

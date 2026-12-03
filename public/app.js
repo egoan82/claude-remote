@@ -1502,6 +1502,10 @@ function renderMsg(m, prevDay) {
   const time = d && !isNaN(d) ? `<time>${hhmm(d)}</time>` : '';
   const who = (nm) => `<span class="who">${nm === 'tú' ? `${time}<span class="nm">tú</span>` : `<span class="nm">${nm}</span>${time}`}</span>`;
   if (m.role === 'user') return [`${sep}<div class="msg user${m.queued ? ' queued' : ''}">${who('tú')}<div class="bubble">${bubbleHtml(m.text)}${m.images?.length ? `<div class="thumbs">${m.images.map(thumb).join('')}</div>` : ''}</div></div>`, day];
+  if (m.role === 'peer') {
+    const nm = m.dir === 'out' ? `claude → ${esc(m.name)}` : `${esc(m.name)} → claude`;
+    return [`${sep}<div class="msg peer ${m.dir === 'out' ? 'out' : 'in'}">${who(nm)}<div class="body prose">${md(m.text)}</div></div>`, day];
+  }
   if (m.role === 'note') {
     const label = m.source === 'compact' ? 'Compactación' : m.source;
     const kb = Math.max(1, Math.round(m.text.length / 1024));
