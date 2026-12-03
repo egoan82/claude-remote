@@ -34,6 +34,7 @@ const ICON = {
   info: '<circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/>',
   copy: '<rect width="14" height="14" x="8" y="8" rx="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>',
   check: '<path d="M20 6 9 17l-5-5"/>',
+  share: '<path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"/><path d="m16 6-4-4-4 4"/><path d="M12 2v13"/>',
   x: '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>',
   play: '<path d="M6 3 20 12 6 21Z"/>',
   pencil: '<path d="M21.17 6.81a1 1 0 0 0-3.99-3.99L3.84 16.17a2 2 0 0 0-.5.83l-1.32 4.35a.5.5 0 0 0 .62.62l4.35-1.32a2 2 0 0 0 .83-.5z"/>',
@@ -1361,6 +1362,15 @@ function codeHtml(code, lang = '') {
 }
 const codeBlock = (code, lang) => `<div class="codewrap"><pre class="code"><code>${codeHtml(code, lang)}</code></pre>${copyBtn.replace('<button', `<button data-copy="${esc(code)}"`)}</div>`;
 
+// Bloque ```mensaje: texto para pegar en WhatsApp, correo, etc. Se muestra y se copia tal cual (con sus *negritas*),
+// con botón de compartir donde el navegador lo ofrece (celular, HTTPS).
+// Vista previa con el formato de WhatsApp (*negrita*, _cursiva_, ~tachado~); lo que se copia sigue siendo el texto crudo.
+const waHtml = (t) => esc(t).replace(/(^|[\s(])\*(\S(?:[^*\n]*\S)?)\*(?=$|[\s).,:;!?])/gm, '$1<b>$2</b>')
+  .replace(/(^|[\s(])_(\S(?:[^_\n]*\S)?)_(?=$|[\s).,:;!?])/gm, '$1<i>$2</i>').replace(/(^|[\s(])~(\S(?:[^~\n]*\S)?)~(?=$|[\s).,:;!?])/gm, '$1<s>$2</s>');
+const MSG_LANG = /^(mensaje|message|whatsapp)$/i;
+const msgBlock = (text) => `<div class="msgcard"><div class="msgcard-h"><span>Mensaje</span>${copyBtn.replace('<button', `<button data-copy="${esc(text)}"`)}${
+  navigator.share ? `<button type="button" class="copy-btn share-btn" title="Compartir" aria-label="Compartir">${icon('share')}</button>` : ''}</div><div class="msgcard-b">${waHtml(text)}</div></div>`;
+
 // Separa los bloques ``` o ~~~ (también con sangría, dentro de una lista): [{ text }] y [{ code, lang }].
 // Cierra la misma marca, igual o más larga; sin cierre, el bloque llega hasta el final.
 function splitFences(text) {
@@ -1399,7 +1409,7 @@ function tableHtml(rows) {
 function md(text) {
   const out = [];
   splitFences(text).forEach(({ text: chunk, code, lang }) => {
-    if (code !== undefined) { out.push(codeBlock(code, lang)); return; }
+    if (code !== undefined) { out.push(MSG_LANG.test(lang) ? msgBlock(code.trim()) : codeBlock(code, lang)); return; }
     let para = [], list = null, table = [];
     const flush = () => {
       if (para.length) out.push(`<p>${para.map(inline).join('<br>')}</p>`);
@@ -1675,6 +1685,12 @@ $('#history-chat').addEventListener('click', async (e) => {
   }
   const img = e.target.closest('.img-link');
   if (img) { e.preventDefault(); e.stopPropagation(); openImage(img.dataset.img, messageImages(img)); return; }
+  const share = e.target.closest('.share-btn');
+  if (share) {
+    e.preventDefault(); e.stopPropagation();
+    navigator.share({ text: share.parentElement.querySelector('[data-copy]').dataset.copy }).catch(() => {});   // cancelar el menú no es error
+    return;
+  }
   const btn = e.target.closest('.copy-btn');
   if (!btn) return;
   e.preventDefault(); e.stopPropagation();

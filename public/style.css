@@ -250,6 +250,10 @@ kbd { font: 600 12px var(--mono); background: var(--surface2); border: 1px solid
 .copy-btn { display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 30px; min-height: 30px; padding: 0; flex: 0 0 auto; border: 1px solid var(--line); border-radius: 4px; background: var(--surface2); color: var(--muted); cursor: pointer; }
 .copy-btn .i { width: 15px; height: 15px; }
 .copy-btn.done { color: var(--accent); }
+.msgcard { margin: 0 0 10px; border: 1px solid color-mix(in oklch, var(--accent) 35%, transparent); border-radius: 8px; background: var(--surface); overflow: hidden; }
+.msgcard-h { display: flex; align-items: center; gap: 6px; padding: 5px 6px 5px 12px; border-bottom: 1px solid var(--line); background: color-mix(in oklch, var(--accent) 8%, transparent); }
+.msgcard-h > span { flex: 1; font: 600 11px var(--mono); letter-spacing: .04em; text-transform: uppercase; color: var(--accent); }
+.msgcard-b { padding: 10px 14px; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 15px; line-height: 1.5; }
 .codewrap .copy-btn { position: absolute; top: 6px; right: 6px; }
 /* Resaltado de código: clases de highlight.js con los colores del tema. */
 .hljs-comment, .hljs-quote, .hljs-meta { color: var(--muted); }
