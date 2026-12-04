@@ -251,9 +251,13 @@ async function route(req, res) {
     if (idle && !NOTIFY_ON_STOP && !push.wantsStop()) return send(res, 200, { ok: true, skipped: 'espera' });
     if (watching.get(pane) > 0) return send(res, 200, { ok: true, skipped: 'viendo' });
     if (event === 'Notification' || event === 'Stop') {
+      // Nombre como en la lista: el título de la conversación (o la carpeta) y la sesión de tmux si es otra.
+      const row = tmux.PANE_ID.test(pane) ? (await tmux.listClaudePanes().catch(() => [])).find((x) => x.pane === pane) : null;
+      const name = (row?.pid && transcript.title(row.pid)) || info.project;
+      const where = info.session && info.session !== name ? `${info.session} · ` : '';
       await push.notify({
-        title: `${idle ? '✅' : '⏳'} ${info.project}`,
-        body: idle ? 'Terminó y espera tu siguiente mensaje' : translate(ev.message),
+        title: `${idle ? '✅' : '⏳'} ${name}`,
+        body: where + (idle ? 'Terminó y espera tu siguiente mensaje' : translate(ev.message)),
         pane: tmux.PANE_ID.test(pane) ? pane : null,
         tag: pane || info.project,
       }, idle && !NOTIFY_ON_STOP ? (s) => s.stop : undefined);

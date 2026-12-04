@@ -36,16 +36,40 @@ self.addEventListener('push', (e) => {
     renotify: true,
     icon: '/icon-192.png',
     badge: '/icon-192.png',
-    data: { url: data.pane ? `/?pane=${encodeURIComponent(data.pane)}` : '/' },
+    data: { pane: data.pane || null, url: data.pane ? `/?pane=${encodeURIComponent(data.pane)}` : '/' },
   }));
 });
 
+// Al tocar el aviso: enfoca la app ya abierta y le pide abrir la sesión (sin recargar).
+// focus() va primero: el navegador solo lo permite justo después del toque, y esperar a una
+// navegación o recarga hacía que fallara y el toque no hiciera nada.
 self.addEventListener('notificationclick', (e) => {
   e.notification.close();
-  const url = e.notification.data?.url || '/';
+  const { pane, url = '/' } = e.notification.data || {};
   e.waitUntil((async () => {
     const wins = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
-    for (const w of wins) { if ('focus' in w) { await w.navigate(url).catch(() => {}); return w.focus(); } }
+    const w = wins.find((c) => c.focused) || wins.find((c) => c.visibilityState === 'visible') || wins[0];
+    if (w) {
+      let win;
+      try { win = await w.focus(); } catch { /* no se dejó enfocar: abre una ventana nueva */ }
+      if (win) {
+        // Si la página no confirma que abrió la sesión (p. ej. es una versión vieja sin este aviso), se recarga en ella.
+        if (pane && !(await askOpen(win, pane))) await win.navigate(url).catch(() => {});
+        return;
+      }
+    }
     return self.clients.openWindow(url);
   })());
 });
+
+// Pide a la página abrir un panel y espera su confirmación (hasta 1,5 s).
+const waiting = new Map();
+function askOpen(client, pane) {
+  const id = Math.random().toString(36).slice(2);
+  return new Promise((resolve) => {
+    const t = setTimeout(() => { waiting.delete(id); resolve(false); }, 1500);
+    waiting.set(id, () => { clearTimeout(t); waiting.delete(id); resolve(true); });
+    client.postMessage({ type: 'open-pane', pane, id });
+  });
+}
+self.addEventListener('message', (e) => { if (e.data?.type === 'opened-pane') waiting.get(e.data.id)?.(); });

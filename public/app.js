@@ -226,6 +226,25 @@ function showList() {
   refresh();
 }
 
+// Abre una sesión sin que hayas tocado la página (aviso push o enlace ?pane=). Chrome en Android salta con Atrás
+// las entradas de historial creadas sin un toque, así que Atrás cerraba la app. CloseWatcher sí atrapa ese Atrás.
+let backWatcher = null;
+function openFromOutside(pane) {
+  const same = pane === currentPane && tiles.some((t) => t.pane === pane);
+  if (DESK.matches) return same || openPane(pane, false);
+  history.replaceState(null, '', '/');
+  if (!('CloseWatcher' in window)) {
+    if (same) history.pushState({ pane }, '', `?pane=${encodeURIComponent(pane)}`);
+    else openPane(pane, true);
+    return;
+  }
+  if (!same) openPane(pane, false);
+  history.replaceState(null, '', `?pane=${encodeURIComponent(pane)}`);
+  backWatcher?.destroy();
+  const w = backWatcher = new CloseWatcher();
+  w.onclose = () => { if (backWatcher !== w) return; backWatcher = null; history.replaceState(null, '', '/'); showList(); };
+}
+
 async function openOnLaptop(pane) {
   try { await api(`/api/panes/${encodeURIComponent(pane)}/open`, { method: 'POST' }); } catch (err) { showError(err.message, 'No se pudo abrir en la laptop'); }
   refresh();
@@ -794,6 +813,7 @@ function closeTab(pane) {
 
 // Abre un panel. Si ya está en el split, solo le pasa el foco; si no, se ve solo (y el split se deshace).
 function openPane(pane, push) {
+  if (push && backWatcher) { backWatcher.destroy(); backWatcher = null; }
   if (!openTabs.includes(pane)) { openTabs.push(pane); saveTabs(); }
   if (DESK.matches && split.length > 1 && split.includes(pane)) showPanes(split, pane);
   else { split = []; showPanes([pane], pane); }
@@ -888,6 +908,7 @@ function closeGone(gone) {
 }
 
 function closeTerms() {
+  if (backWatcher) { const w = backWatcher; backWatcher = null; w.destroy(); }
   swapDraft(null);
   for (const t of tiles) t.destroy();
   tiles = []; focused = null; currentPane = null; split = [];
@@ -1005,7 +1026,8 @@ window.addEventListener('keydown', (e) => {
 function switchTo(pane) {
   const fromList = !tiles.length;
   openPane(pane, !DESK.matches && fromList);
-  if (!DESK.matches && !fromList) history.replaceState({ pane }, '', `?pane=${encodeURIComponent(pane)}`);
+  // Con backWatcher no hay entrada de la lista debajo: sin estado, el botón ← vuelve a la lista sin history.back().
+  if (!DESK.matches && !fromList) history.replaceState(backWatcher ? null : { pane }, '', `?pane=${encodeURIComponent(pane)}`);
 }
 
 // Teclas rápidas. pointerdown + preventDefault evita que se cierre el teclado del celular.
@@ -2229,7 +2251,16 @@ $('#set-keys').addEventListener('change', (e) => { store.set('showKeys', e.targe
 $('#set-vibrate').addEventListener('change', (e) => store.set('vibrateKeys', e.target.checked ? '1' : '0'));
 
 // ---------------- arranque ----------------
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js');
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.register('/sw.js');
+  // Toque en un aviso push con la app ya abierta: el service worker pide abrir esa sesión.
+  navigator.serviceWorker.addEventListener('message', (e) => {
+    const { type, pane, id } = e.data || {};
+    if (type !== 'open-pane' || !/^%\d+$/.test(pane || '')) return;
+    e.source?.postMessage({ type: 'opened-pane', id });
+    refresh().then(() => openFromOutside(pane));
+  });
+}
 
 applyTheme();
 applyKeys();
@@ -2249,7 +2280,5 @@ layout();
 
 const initial = new URLSearchParams(location.search).get('pane');
 if (initial && /^%\d+$/.test(initial)) {
-  // Deja la lista "debajo" para que Atrás vuelva a ella y no cierre la app.
-  history.replaceState(null, '', '/');
-  refresh().then(() => openPane(initial, true));
+  refresh().then(() => openFromOutside(initial));
 } else showList();
