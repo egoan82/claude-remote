@@ -35,7 +35,9 @@ self.addEventListener('push', (e) => {
     tag: data.tag,
     renotify: true,
     icon: '/icon-192.png',
-    badge: '/icon-192.png',
+    // Ícono chico de la barra de estado en Android: solo cuenta la transparencia, así que va >_ blanco sobre
+    // fondo transparente (con el ícono opaco salía un cuadro en blanco o el de Chrome).
+    badge: '/badge-96.png',
     data: { pane: data.pane || null, url: data.pane ? `/?pane=${encodeURIComponent(data.pane)}` : '/' },
   }));
 });
