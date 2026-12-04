@@ -644,10 +644,12 @@ $('#btn-viewer-download').addEventListener('click', () => {
 // Historial: convierte las URLs y las rutas de imagen del texto ya pintado en enlaces.
 // Las URLs van primero en la alternancia: así https://x.com/a.png abre la página, no el visor local.
 const URL_RE = /https?:\/\/[^\s<>"'`]*[^\s<>"'`.,;:!?)\]}*]/gi;
-const LINK_RE = new RegExp(`${URL_RE.source}|${IMG_RE.source}`, 'gi');
+// Documentos .md nombrados por su ruta (absoluta, con ~ o relativa a la carpeta de la sesión): se abren en el visor.
+const DOC_RE = /(?<![\w./~@:-])(?:~\/|\/)?(?:[\w.@-]+\/)*[\w.-]+\.(?:md|markdown)(?![\w-]|\.\w)/gi;
+const LINK_RE = new RegExp(`${URL_RE.source}|${IMG_RE.source}|${DOC_RE.source}`, 'gi');
 function linkImages(root) {
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
-    acceptNode: (n) => (n.parentElement.closest('a, button, .img-link') ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT),
+    acceptNode: (n) => (n.parentElement.closest('a, button, .img-link, .doc-link') ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT),
   });
   const nodes = [];
   while (walker.nextNode()) if (walker.currentNode.data.search(LINK_RE) >= 0) nodes.push(walker.currentNode);
@@ -657,6 +659,7 @@ function linkImages(root) {
       frag.append(n.data.slice(at, m.index));
       const a = document.createElement('a');
       if (/^https?:/i.test(m[0])) { a.href = m[0]; a.target = '_blank'; a.rel = 'noopener noreferrer'; }
+      else if (/\.(md|markdown)$/i.test(m[0])) { a.href = '#'; a.className = 'doc-link'; a.dataset.doc = m[0]; }
       else { a.href = '#'; a.className = 'img-link'; a.dataset.img = m[0]; }
       a.textContent = m[0];
       frag.append(a); at = m.index + m[0].length;
@@ -1150,6 +1153,46 @@ $('#btn-help').addEventListener('click', () => {
 });
 $('#btn-close-help').addEventListener('click', () => $('#help').close());
 
+// Visor de documentos: el servidor solo entrega .md que Claude mandó o nombró en este panel.
+let docText = '';
+async function openDoc(p, pick) {
+  const body = $('#doc-body');
+  $('#doc-name').textContent = p.split('/').pop(); $('#doc-name').title = pick || p;
+  docText = ''; body.innerHTML = '<p class="doc-msg">Cargando…</p>';
+  if (!$('#doc').open) $('#doc').showModal();
+  try {
+    const r = await fetch(`/api/panes/${encodeURIComponent(currentPane)}/doc?path=${encodeURIComponent(p)}${pick ? `&pick=${encodeURIComponent(pick)}` : ''}`);
+    if (r.status === 300) {
+      // Varios archivos con ese nombre: se elige cuál abrir.
+      const { choices } = await r.json();
+      body.innerHTML = `<p class="doc-msg">Hay ${choices.length} archivos llamados <code>${esc(p)}</code>. ¿Cuál abro?</p>`
+        + `<div class="doc-picks">${choices.map((f) => `<button type="button" class="doc-pick" data-raw="${esc(p)}" data-pick="${esc(f)}">${esc(f.replace(/^\/home\/[^/]+/, '~'))}</button>`).join('')}</div>`;
+      return;
+    }
+    if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || `error ${r.status}`);
+    $('#doc-name').title = decodeURIComponent(r.headers.get('x-doc-path') || '') || p;
+    docText = await r.text();
+    // Encabezado YAML (---\n…\n---) de notas de memoria y specs: como bloque de código, no como texto suelto.
+    const fm = docText.match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n/);
+    body.innerHTML = (fm ? codeBlock(fm[1], 'yaml') : '') + md(fm ? docText.slice(fm[0].length) : docText) || '<p class="doc-msg">Documento vacío.</p>';
+  } catch (err) {
+    body.innerHTML = `<p class="doc-msg">No se pudo abrir: ${esc(err.message)}<br><code>${esc(p)}</code></p>`;
+  }
+  body.scrollTop = 0;
+}
+$('#btn-close-doc').addEventListener('click', () => $('#doc').close());
+$('#btn-doc-copy').addEventListener('click', async () => {
+  if (docText) flash((await copyText(docText, $('#doc'))) ? 'Markdown copiado' : 'No se pudo copiar');
+});
+$('#doc-body').addEventListener('click', async (e) => {
+  const pk = e.target.closest('.doc-pick');
+  if (pk) { openDoc(pk.dataset.raw, pk.dataset.pick); return; }
+  const btn = e.target.closest('.copy-btn');
+  if (!btn) return;
+  const src = btn.parentElement.querySelector('[data-copy]')?.dataset.copy ?? btn.parentElement.querySelector('code, pre')?.textContent;
+  if (src) flash((await copyText(src, $('#doc'))) ? 'Copiado' : 'No se pudo copiar');
+});
+
 // ---------------- comandos guardados ----------------
 // Tocar uno lo inserta en el cuadro de texto (para revisarlo antes); ▶ lo envía directo.
 let snippetItems = [];
@@ -1296,9 +1339,12 @@ window.addEventListener('paste', (e) => {
 
 // Historial completo del panel como chat (más cómodo para leer en el celular que la terminal).
 // La transcripción es contenido ajeno: todo se escapa antes de darle formato.
+// De HTML solo vuelven las etiquetas de formato sin atributos (<br>, <b>, <sup>…): sin atributos no hay cómo
+// meter un script. Lo demás (<MAT6>, <alumno>, <script>) queda como texto.
+const HTML_INLINE = /&lt;(\/?)(br|b|i|em|strong|u|s|del|ins|sub|sup|kbd|mark|small)\s*\/?&gt;/gi;
 const inline = (t) => esc(t).split(/(`[^`\n]+`)/).map((part, i) => (i % 2
   ? `<code>${part.slice(1, -1)}</code>`
-  : part.replace(/\[([^\]\n]+)\]\((https?:\/\/[^\s()]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>')
+  : part.replace(HTML_INLINE, (_, c, tag) => `<${c}${tag.toLowerCase()}>`).replace(/\[([^\]\n]+)\]\((https?:\/\/[^\s()]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>')
     .replace(/\*\*([^*\n]+)\*\*/g, '<strong>$1</strong>')
     .replace(/(^|[^*\w])\*([^*\s][^*\n]*?)\*(?!\w)/g, '$1<em>$2</em>')
     .replace(/\[([^\]\n]+)\]\(([^)\s]+)\)/g, '<span class="lnk" title="$2">$1</span>'))).join('');
@@ -1432,6 +1478,7 @@ function md(text) {
   const out = [];
   splitFences(text).forEach(({ text: chunk, code, lang }) => {
     if (code !== undefined) { out.push(MSG_LANG.test(lang) ? msgBlock(code.trim()) : codeBlock(code, lang)); return; }
+    chunk = chunk.replace(/<!--[\s\S]*?-->/g, '');   // comentarios HTML: no se muestran
     let para = [], list = null, table = [];
     const flush = () => {
       if (para.length) out.push(`<p>${para.map(inline).join('<br>')}</p>`);
@@ -1444,7 +1491,11 @@ function md(text) {
       if (/^\s*\|/.test(line)) { if (!table.length) flush(); table.push(line.trim()); continue; }
       if (table.length) flush();
       if (!line.trim()) { flush(); continue; }
-      if ((m = line.match(/^#{1,6}\s+(.*)/))) { flush(); out.push(`<h4>${inline(m[1])}</h4>`); continue; }
+      // Bloques HTML que se usan en markdown: <details>/<summary> plegables y líneas horizontales.
+      if ((m = line.trim().match(/^<(\/?)details(?:\s+open)?\s*>$/i))) { flush(); out.push(m[1] ? '</details>' : `<details${/open/i.test(line) ? ' open' : ''}>`); continue; }
+      if ((m = line.trim().match(/^<summary>(.*?)<\/summary>$/i))) { flush(); out.push(`<summary>${inline(m[1])}</summary>`); continue; }
+      if (/^\s*(?:<hr\s*\/?>|(?:-\s*){3,}|(?:\*\s*){3,}|(?:_\s*){3,})$/i.test(line) && !list) { flush(); out.push('<hr>'); continue; }
+      if ((m = line.match(/^(#{1,6})\s+(.*)/))) { flush(); out.push(`<h4 data-l="${m[1].length}">${inline(m[2])}</h4>`); continue; }
       if ((m = line.match(/^\s*(?:([-*+])|(\d+)[.)])\s+(.*)/))) {
         const tag = m[1] ? 'ul' : 'ol';
         if (para.length || list?.tag !== tag) flush();
@@ -1538,7 +1589,8 @@ function renderMsg(m, prevDay) {
     const fileUrl = (f) => `/api/panes/${encodeURIComponent(currentPane)}/file?path=${encodeURIComponent(f)}`;
     const fileCard = (f) => {
       const name = f.split('/').pop(), ext = (name.match(/\.(\w{1,5})$/)?.[1] || '').toLowerCase();
-      return `<a class="file" href="${esc(fileUrl(f))}" target="_blank" rel="noopener" title="${esc(f)}" data-ext="${esc(ext)}">`
+      const doc = /^(md|markdown)$/.test(ext) ? ` class="file doc-link" data-doc="${esc(f)}"` : ' class="file"';
+      return `<a${doc} href="${esc(fileUrl(f))}" target="_blank" rel="noopener" title="${esc(f)}" data-ext="${esc(ext)}">`
         + `<span class="file-ic">${icon('file')}${ext ? `<b>${esc(ext.toUpperCase())}</b>` : ''}</span><span class="file-nm">${esc(name)}</span></a>`;
     };
     const items = m.files.map((f) => (isImg(f) ? thumb(f) : fileCard(f))).join('');
@@ -1711,6 +1763,8 @@ $('#history-chat').addEventListener('click', async (e) => {
   }
   const img = e.target.closest('.img-link');
   if (img) { e.preventDefault(); e.stopPropagation(); openImage(img.dataset.img, messageImages(img)); return; }
+  const doc = e.target.closest('.doc-link');
+  if (doc) { e.preventDefault(); e.stopPropagation(); openDoc(doc.dataset.doc); return; }
   const share = e.target.closest('.share-btn');
   if (share) {
     e.preventDefault(); e.stopPropagation();

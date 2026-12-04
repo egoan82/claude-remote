@@ -172,6 +172,16 @@
     <div id="viewer-strip" class="hidden"></div>
   </dialog>
 
+  <!-- Visor de documentos markdown (los .md que Claude manda o nombra en el chat) -->
+  <dialog id="doc">
+    <header class="bar">
+      <h1><span id="doc-name"></span></h1>
+      <button class="ghost icon" id="btn-doc-copy" aria-label="Copiar markdown" title="Copiar markdown"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect width="14" height="14" x="8" y="8" rx="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg></button>
+      <button class="ghost icon" id="btn-close-doc" aria-label="Cerrar"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button>
+    </header>
+    <div id="doc-body" class="prose"></div>
+  </dialog>
+
   <!-- Ayuda de las teclas -->
   <dialog id="help">
     <header class="bar">

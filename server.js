@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { WebSocketServer } from 'ws';
 import pty from 'node-pty';
-import { execFileSync } from 'node:child_process';
+import { execFile, execFileSync } from 'node:child_process';
 import * as tmux from './lib/tmux.js';
 import * as push from './lib/push.js';
 import * as transcript from './lib/transcript.js';
@@ -197,6 +197,60 @@ function serveSentFile(res, list, raw) {
   fs.createReadStream(file).pipe(res);
 }
 
+// Documentos markdown para leerlos en el visor del chat: solo .md que aparecen en la transcripción de ese panel
+// (mandados con SendUserFile o nombrados en cualquier mensaje o comando). Claude suele nombrarlos solo por el
+// nombre o relativos a otra carpeta, así que se buscan en orden:
+//   1. relativa a la carpeta de la sesión;
+//   2. relativa a las carpetas que aparecen en la conversación (las más recientes primero);
+//   3. por nombre dentro de la carpeta de la sesión y de su carpeta de memoria.
+// Si hay varios con ese nombre, se devuelven para elegir (`pick` debe ser uno de ellos).
+const DOC_EXT = /\.(md|markdown)$/i;
+const ABS_RE = /(?<![\w.-])~?\/[\w.@\/-]+/g;
+const home = (x) => x.replace(/^~(?=\/)/, os.homedir());
+const isFile = (f) => { try { return fs.statSync(f).isFile(); } catch { return false; } };
+
+function findByName(roots, raw) {
+  const name = path.basename(raw), suffix = `/${raw.replace(/^\.\//, '')}`;
+  return Promise.all(roots.map((root) => new Promise((resolve) => {
+    execFile('find', [root, '-maxdepth', '10', '-type', 'd', '(', '-name', 'node_modules', '-o', '-name', '.git', '-o', '-name', '.svn', '-o', '-name', 'vendor', ')', '-prune', '-o', '-type', 'f', '-name', name, '-print'],
+      { timeout: 4000, maxBuffer: 1024 * 1024 }, (_, out) => resolve(String(out || '').split('\n').filter((f) => f.endsWith(suffix))));
+  }))).then((lists) => [...new Set(lists.flat())]);
+}
+
+async function docCandidates(list, raw, cwd, memDir) {
+  const p = home(raw);
+  if (path.isAbsolute(p)) return isFile(p) ? [p] : [];
+  const texts = list.map((m) => JSON.stringify(m)).reverse();
+  const dirs = [cwd];
+  for (const t of texts) for (const tok of t.match(ABS_RE) || []) {
+    const d = home(tok.replace(/\/+$/, ''));
+    if (dirs.length < 300 && !dirs.includes(d)) dirs.push(d);
+  }
+  for (const d of dirs.filter(Boolean)) {
+    const f = path.resolve(d, p);
+    if (isDir(d) && isFile(f)) return [f];
+  }
+  return findByName([cwd, memDir].filter((d) => d && isDir(d)), raw);
+}
+
+async function serveDoc(res, list, raw, cwd, memDir, pick) {
+  raw = String(raw || ''); list = list || [];
+  if (!DOC_EXT.test(raw)) return send(res, 415, { error: 'solo markdown (.md)' });
+  const named = list.some((m) => (m.role === 'files' ? !m.seen && m.files.includes(raw) : JSON.stringify(m).includes(raw)));
+  if (!named) return send(res, 404, { error: 'ese documento no aparece en esta sesión' });
+  const found = await docCandidates(list, raw, cwd, memDir);
+  if (!found.length) return send(res, 404, { error: 'no se encontró el archivo' });
+  if (found.length > 1 && !pick) return send(res, 300, { choices: found.slice(0, 30) });
+  const chosen = pick ? found.find((f) => f === pick) : found[0];
+  if (!chosen) return send(res, 404, { error: 'opción inválida' });
+  let file, st;
+  try { file = fs.realpathSync(chosen); st = fs.statSync(file); } catch { return send(res, 404, { error: 'ya no existe' }); }
+  if (!st.isFile() || !DOC_EXT.test(file)) return send(res, 404, { error: 'no es un documento' });
+  if (st.size > 2 * 1024 * 1024) return send(res, 413, { error: 'documento muy grande' });
+  res.writeHead(200, { 'content-type': 'text/plain; charset=utf-8', 'content-length': st.size, 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'x-doc-path': encodeURIComponent(chosen) });
+  fs.createReadStream(file).pipe(res);
+}
+
 // Textos de aviso de Claude Code (vienen en inglés) traducidos para el push.
 function translate(msg) {
   if (!msg) return 'Claude necesita tu atención';
@@ -335,6 +389,16 @@ async function route(req, res) {
   if (sentFile && req.method === 'GET') {
     const pid = await tmux.claudePid(decodeURIComponent(sentFile[1])).catch(() => 0);
     return serveSentFile(res, transcript.messages(pid), url.searchParams.get('path'));
+  }
+
+  const doc = p.match(/^\/api\/panes\/(%25\d+|%\d+)\/doc$/);
+  if (doc && req.method === 'GET') {
+    const pane = decodeURIComponent(doc[1]);
+    const pid = await tmux.claudePid(pane).catch(() => 0);
+    const { cwd } = await tmux.paneInfo(pane).catch(() => ({}));
+    const tp = transcript.transcriptPath(pid);
+    const memDir = tp && path.join(path.dirname(tp), 'memory');
+    return serveDoc(res, transcript.messages(pid), url.searchParams.get('path'), cwd, memDir, url.searchParams.get('pick'));
   }
 
   if (p === '/api/upload' && req.method === 'POST') return send(res, 201, { path: await saveImage(req) });
