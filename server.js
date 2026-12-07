@@ -23,7 +23,7 @@ const VERSION = (() => {
   return { version: v, commit };
 })();
 const HOST = process.env.HOST || '127.0.0.1';
-const PORT = Number(process.env.PORT || 7681);
+const PORT = Number(process.env.PORT || 7690);
 const list = (v) => (v || '').split(',').map((s) => s.trim()).filter(Boolean);
 // Quién puede entrar por la tailnet: usuarios de Tailscale y/o IPs 100.x de dispositivos.
 // Si ambas listas están vacías se rechaza todo acceso por la tailnet, salvo ALLOW_ANY_TAILNET=1.

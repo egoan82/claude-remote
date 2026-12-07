@@ -13,13 +13,13 @@ from the first one.
 - While the work tailnet is active, your phone (on your personal tailnet) cannot reach the computer, so the PWA
   does not load.
 - claude-remote only needs the personal tailnet to **reach into** the computer: `tailscale serve` proxies
-  `https://<computer>.<tailnet>.ts.net` to `127.0.0.1:7681`. The computer does not need to reach other personal
+  `https://<computer>.<tailnet>.ts.net` to `127.0.0.1:7690`. The computer does not need to reach other personal
   devices.
 
 ## The solution: a second `tailscaled` in userspace mode
 
 ```
-Phone ──personal tailnet──▶ tailscaled-personal (userspace, own socket) ──serve──▶ 127.0.0.1:7681
+Phone ──personal tailnet──▶ tailscaled-personal (userspace, own socket) ──serve──▶ 127.0.0.1:7690
                             tailscaled (system, TUN) ──▶ work tailnet (no serve)
 ```
 

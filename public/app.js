@@ -1036,8 +1036,31 @@ function switchTo(pane) {
 // Teclas rápidas. pointerdown + preventDefault evita que se cierre el teclado del celular.
 const KEYS = { 1: '1', 2: '2', 3: '3', 4: '4', 5: '5', 6: '6', esc: '\x1b', tab: '\t', stab: '\x1b[Z', up: '\x1b[A', down: '\x1b[B', left: '\x1b[D', right: '\x1b[C', enter: '\r', ctrlc: '\x03' };
 const vibrate = () => { if (store.get('vibrateKeys', '1') === '1') navigator.vibrate?.(8); };
+// Ctrl+C con Claude libre (o dos seguidos) cierra Claude y deja la sesión en la shell: el botón no lo manda en esos casos.
+// Ctrl+U sigue sirviendo para borrar la caja. En terminales y sesiones terminadas va siempre.
+const STOP_GAP_MS = 2500;
+let lastStop = 0;
+function stopBlocked() {
+  const st = sessionOf(currentPane)?.state;
+  if (Date.now() - lastStop < STOP_GAP_MS && st !== 'term' && st !== 'ended') return 'Ya se detuvo';
+  if (st === 'idle') return 'Claude ya está libre';
+  return '';
+}
+function showTip(text) {
+  const tip = $('#hold-tip');
+  tip.textContent = text; tip.classList.add('on');
+  clearTimeout(tipTimer); tipTimer = setTimeout(() => tip.classList.remove('on'), 1600);
+}
+function sendStop() {
+  const why = stopBlocked();
+  if (why) { showTip(why); return false; }
+  lastStop = Date.now();
+  sendInput(KEYS.ctrlc);
+  return true;
+}
 function pressKey(k) {
   if (!(k in KEYS)) return;
+  if (k === 'ctrlc') { vibrate(); sendStop(); return; }
   vibrate();
   sendInput(KEYS[k]);
   if (/^[1-9]$/.test(k) && sessionView === 'chat') setTimeout(refresh, 600);
@@ -1050,9 +1073,10 @@ function startHold(b) {
   b.classList.add('holding');
   holdTimer = setTimeout(() => {
     holdTimer = null;
-    b.classList.remove('holding'); b.classList.add('fired');
+    b.classList.remove('holding');
+    if (!sendStop()) return;
+    b.classList.add('fired');
     navigator.vibrate?.(30);
-    sendInput(KEYS.ctrlc);
     setTimeout(() => b.classList.remove('fired'), 250);
   }, HOLD_MS);
 }
@@ -1062,9 +1086,7 @@ function endHold() {
   b.classList.remove('holding');
   if (!holdTimer) return;
   clearTimeout(holdTimer); holdTimer = null;
-  const tip = $('#hold-tip');
-  tip.textContent = 'Mantén para detener'; tip.classList.add('on');
-  clearTimeout(tipTimer); tipTimer = setTimeout(() => tip.classList.remove('on'), 1600);
+  showTip('Mantén para detener');
 }
 for (const ev of ['pointerup', 'pointercancel']) window.addEventListener(ev, endHold);
 $('#keys').addEventListener('pointerleave', endHold);
@@ -1115,7 +1137,7 @@ $('#prompt-text').addEventListener('keydown', (e) => {
 // ---------------- ayuda de las teclas ----------------
 // El icono de cada fila se copia del botón real, así la ayuda siempre coincide con la barra.
 const HELP_KEYS = [
-  ['ctrlc', 'Detener (Parar)', 'Interrumpe lo que esté haciendo Claude o el comando que corre (Ctrl+C). En el celular hay que mantenerla presionada un momento, para no tocarla sin querer. Dos veces seguidas con Claude libre lo cierra.'],
+  ['ctrlc', 'Detener (Parar)', 'Interrumpe lo que esté haciendo Claude o el comando que corre (Ctrl+C). En el celular hay que mantenerla presionada un momento, para no tocarla sin querer. Con Claude libre no hace nada, para no cerrarlo sin querer.'],
   ['1', 'Opción 1', 'Elige la primera opción de lo que Claude pregunta en pantalla. En Chat la tarjeta muestra cada opción con su texto.'],
   ['2', 'Opción 2', 'Elige la segunda opción (p. ej. «Sí, y no volver a preguntar»).'],
   ['3', 'Opción 3', 'Elige la tercera opción (en los permisos suele ser «Sí, y cambiar a modo auto»; «No» es la última: llega con las flechas y Enter, o con Esc).'],

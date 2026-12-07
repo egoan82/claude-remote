@@ -11,13 +11,13 @@ empresa) y quieres claude-remote en tu tailnet **personal**, donde está tu celu
   mantiene las dos conectadas.
 - Con la tailnet del trabajo activa, el celular (en tu tailnet personal) no llega a la computadora y la PWA no carga.
 - claude-remote solo necesita que la tailnet personal **entre** a la computadora: `tailscale serve` redirige
-  `https://<computadora>.<tailnet>.ts.net` a `127.0.0.1:7681`. La computadora no necesita llegar a otros dispositivos
+  `https://<computadora>.<tailnet>.ts.net` a `127.0.0.1:7690`. La computadora no necesita llegar a otros dispositivos
   personales.
 
 ## La solución: un segundo `tailscaled` en modo userspace
 
 ```
-Celular ──tailnet personal──▶ tailscaled-personal (userspace, socket propio) ──serve──▶ 127.0.0.1:7681
+Celular ──tailnet personal──▶ tailscaled-personal (userspace, socket propio) ──serve──▶ 127.0.0.1:7690
                               tailscaled (sistema, TUN) ──▶ tailnet del trabajo (sin serve)
 ```
 

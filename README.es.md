@@ -91,7 +91,7 @@ El servidor es un solo proceso de Node.js (sin frameworks ni paso de compilació
 ```mermaid
 flowchart LR
   P["📱 Celular<br/>PWA en el navegador"] -- "HTTPS + WebSocket<br/>dentro de tu tailnet" --> TS["tailscale serve<br/>https://&lt;computadora&gt;.&lt;tailnet&gt;.ts.net"]
-  TS -- "http://127.0.0.1:7681" --> S["claude-remote<br/>servidor Node.js"]
+  TS -- "http://127.0.0.1:7690" --> S["claude-remote<br/>servidor Node.js"]
   S -- "list-panes / capture-pane<br/>attach (node-pty)" --> T["tmux"]
   T --> C1["claude<br/>(sesión A)"]
   T --> C2["claude<br/>(sesión B)"]
@@ -104,7 +104,7 @@ flowchart LR
 <summary>Versión en texto</summary>
 
 ```
-Celular (PWA) ──HTTPS por Tailscale──▶ tailscale serve ──▶ claude-remote (127.0.0.1:7681) ──▶ tmux ──▶ claude
+Celular (PWA) ──HTTPS por Tailscale──▶ tailscale serve ──▶ claude-remote (127.0.0.1:7690) ──▶ tmux ──▶ claude
                                                                ▲
                            Hook de Claude Code (notify.sh) ────┘ ──Web Push──▶ celular
 ```
@@ -141,10 +141,10 @@ make install          # npm ci (compila node-pty y genera los íconos)
 ### 2. Probarlo en local
 
 ```bash
-make start            # igual que: PORT=7681 node server.js
+make start            # igual que: PORT=7690 node server.js
 ```
 
-Abre <http://localhost:7681> en la misma computadora. El acceso local siempre está permitido.
+Abre <http://localhost:7690> en la misma computadora. El acceso local siempre está permitido.
 En otra terminal arranca una sesión con `ct` (ver [más abajo](#el-comando-ct)) o con `tmux new -s demo claude`, y aparecerá en la lista.
 
 ### 3. Servicio de systemd (de usuario)
@@ -176,7 +176,7 @@ Para quitarlo: `make uninstall-service`.
 ### 4. Publicarlo en tu tailnet
 
 ```bash
-make serve            # tailscale serve --bg --https=443 http://127.0.0.1:7681
+make serve            # tailscale serve --bg --https=443 http://127.0.0.1:7690
 ```
 
 La app queda en `https://<computadora>.<tailnet>.ts.net` (lo muestra `tailscale serve status`), **solo dentro de tu tailnet**.
@@ -211,7 +211,7 @@ siempre sale con 0, así que si el servidor está apagado no pasa nada.
 
 - Recibes aviso cuando Claude **necesita permiso** o **tu atención**.
 - Los avisos de "terminó y espera tu siguiente mensaje" vienen **apagados**, porque son demasiado frecuentes. Actívalos por dispositivo en **Ajustes → Avisar al terminar**, o para todos los dispositivos con `NOTIFY_ON_STOP=1`.
-- Si el servidor no está en el puerto 7681, define `CLAUDE_REMOTE_PORT` en el entorno donde corre Claude.
+- Si el servidor no está en el puerto 7690, define `CLAUDE_REMOTE_PORT` en el entorno donde corre Claude.
 
 ### 6. Instalar en el celular
 
@@ -272,7 +272,7 @@ El teclado del celular es una cuadrícula de 6 columnas. En **Terminal** tiene d
 
 | Tecla | Manda | Para qué |
 |---|---|---|
-| **Parar** | `Ctrl+C` | Interrumpir / detener a Claude. Es una tecla roja sólida que hay que **mantener unos 0,6 s**: se va llenando y luego manda Ctrl+C con una vibración. Un toque corto solo muestra *Mantén para detener*. |
+| **Parar** | `Ctrl+C` | Interrumpir / detener a Claude. Es una tecla roja sólida que hay que **mantener unos 0,6 s**: se va llenando y luego manda Ctrl+C con una vibración. Un toque corto solo muestra *Mantén para detener*. No hace nada con Claude libre ni en los 2,5 s siguientes a otro Parar (*Claude ya está libre* / *Ya se detuvo*): un segundo Ctrl+C cerraría Claude. En terminales siempre lo manda. |
 | `1` `2` `3` | el número | Responder menús numerados ("1. Yes / 2. … / 3. No") |
 | **Esc** | `Esc` | Cancelar / volver en la interfaz de Claude |
 | **Tab** | `Tab` | Autocompletar |
@@ -378,7 +378,7 @@ Todo se configura con variables de entorno: en el servicio de systemd, o delante
 
 | Variable | Por defecto | Para qué |
 |---|---|---|
-| `PORT` | `7681` | Puerto en el que escucha el servidor. |
+| `PORT` | `7690` | Puerto en el que escucha el servidor. |
 | `HOST` | `127.0.0.1` | Dirección en la que escucha. **Déjalo en localhost.** La única entrada prevista es `tailscale serve`. |
 | `ALLOWED_LOGINS` | *(vacío)* | Usuarios de Tailscale permitidos por la tailnet (p. ej. `you@example.com`), separados por coma. |
 | `ALLOWED_IPS` | *(vacío)* | IPs de Tailscale (`100.x.y.z`) de los dispositivos permitidos, separadas por coma. Si defines ambas listas, la petición debe cumplir **las dos**. |
@@ -390,7 +390,7 @@ Todo se configura con variables de entorno: en el servicio de systemd, o delante
 | `DATA_DIR` | `./data` | Dónde se guardan las llaves VAPID (`vapid.json`) y las suscripciones push (`subscriptions.json`). Se crea con permisos 0700; las llaves se generan solas la primera vez. |
 | `VAPID_SUBJECT` | `mailto:claude-remote@localhost` | URI de contacto que se envía a los servicios de push. |
 | `SHELL` | `/bin/bash` | Shell con el que se crean las sesiones nuevas (interactivo y de login). |
-| `CLAUDE_REMOTE_PORT` | `7681` | *(lo lee `hooks/notify.sh`)* Puerto al que llama el hook. |
+| `CLAUDE_REMOTE_PORT` | `7690` | *(lo lee `hooks/notify.sh`)* Puerto al que llama el hook. |
 | `CLAUDE_CMD` | `claude` | *(lo lee `bin/ct`)* Comando o alias que ejecuta `ct`. |
 
 ### Comandos de make
@@ -398,7 +398,7 @@ Todo se configura con variables de entorno: en el servicio de systemd, o delante
 | Comando | Qué hace |
 |---|---|
 | `make install` | `npm ci`: instala dependencias, compila `node-pty` y genera los íconos |
-| `make start` | Corre el servidor en primer plano en `$(PORT)` (7681 por defecto) |
+| `make start` | Corre el servidor en primer plano en `$(PORT)` (7690 por defecto) |
 | `make link-ct` | Enlaza `bin/ct` y `bin/tsp` en `~/.local/bin` |
 | `make install-service` | Instala y activa el servicio de usuario de systemd |
 | `make uninstall-service` | Lo desactiva y lo borra |

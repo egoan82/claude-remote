@@ -1,4 +1,4 @@
-PORT ?= 7681
+PORT ?= 7690
 # If the personal-tailnet daemon exists (docs/two-tailnets.md), serve/unserve/status use it.
 TS_SOCKET ?= $(wildcard /run/tailscale-personal/tailscaled.sock)
 TS = tailscale $(if $(TS_SOCKET),--socket=$(TS_SOCKET))
