@@ -397,6 +397,7 @@ class Tile {
     this.term.attachCustomKeyEventHandler((e) => IS_MAC || !(e.ctrlKey && !e.altKey && !e.shiftKey && !e.metaKey && e.code === 'KeyV'));
     this.term.registerLinkProvider({ provideLinks: (y, cb) => imageLinks(this.term, y, cb) });
     this.term.textarea?.addEventListener('focus', () => focusTile(this));
+    this.scrollWith();
     this.el.addEventListener('pointerdown', (e) => { if (!e.target.closest('.tile-close')) focusTile(this); });
     this.el.querySelector('.tile-close').addEventListener('click', () => toggleSplit(this.pane));
     const bar = this.el.querySelector('.tile-bar');
@@ -422,6 +423,64 @@ class Tile {
     if (this.closed || !this.el.offsetParent) return; // oculta (lista en el celular o vista Chat)
     try { this.fit.fit(); } catch { return; }
     if (this.ws?.readyState === 1) this.ws.send(JSON.stringify({ t: 'r', c: this.term.cols, r: this.term.rows }));
+  }
+
+  // Scroll con la rueda o el dedo. tmux deja la terminal en pantalla alterna, sin historial propio: xterm convertiría
+  // la rueda en flechas (que Claude toma como historial de prompts) y el dedo no movería nada. Se manda al servidor,
+  // que desplaza el panel (Claude con su propia rueda, un shell con el historial de tmux).
+  scrollWith() {
+    const box = this.el.querySelector('.tile-term');
+    let acc = 0, timer = 0, sentAt = 0, lastY = null;
+    const lineH = () => (this.term.element?.querySelector('.xterm-screen')?.offsetHeight || box.clientHeight) / this.term.rows || 16;
+    // Un mensaje cada SEND_MS como mucho: cada uno hace que Claude redibuje y mande la pantalla, y a 60 por segundo
+    // el celular se atasca.
+    const SEND_MS = 40;
+    const flush = () => {
+      timer = 0; sentAt = performance.now();
+      const n = Math.trunc(acc / lineH());
+      if (!n) return;
+      acc -= n * lineH();
+      if (this.ws?.readyState === 1) this.ws.send(JSON.stringify({ t: 'w', n }));
+    };
+    const push = (px) => {
+      acc += px;
+      if (timer) return;
+      const wait = SEND_MS - (performance.now() - sentAt);
+      if (wait <= 0) flush(); else timer = setTimeout(flush, wait);
+    };
+    this.term.attachCustomWheelEventHandler((e) => {
+      if (e.ctrlKey || e.shiftKey || !e.deltaY) return true; // zoom del navegador / scroll horizontal
+      e.preventDefault();
+      push(-e.deltaY * (e.deltaMode === 1 ? lineH() : e.deltaMode === 2 ? box.clientHeight : 1));
+      return false;
+    });
+    // Dedo: cada línea recorrida cuenta TOUCH_SPEED veces y al soltar sigue con inercia, como el scroll nativo.
+    const TOUCH_SPEED = 3;
+    let vel = 0, lastT = 0, fling = 0;
+    const stopFling = () => { cancelAnimationFrame(fling); fling = 0; };
+    box.addEventListener('touchstart', (e) => {
+      stopFling(); vel = 0; acc = 0;
+      lastY = e.touches.length === 1 ? e.touches[0].clientY : null; lastT = e.timeStamp;
+    }, { capture: true, passive: true });
+    box.addEventListener('touchmove', (e) => {
+      if (lastY === null || e.touches.length !== 1) return;
+      const y = e.touches[0].clientY, dy = (y - lastY) * TOUCH_SPEED, dt = Math.max(e.timeStamp - lastT, 1);
+      vel = 0.8 * (dy / dt) + 0.2 * vel; // px/ms, suavizada
+      push(dy); lastY = y; lastT = e.timeStamp; // dedo hacia abajo = ver lo anterior
+      e.preventDefault(); e.stopPropagation();
+    }, { capture: true, passive: false });
+    box.addEventListener('touchend', (e) => {
+      if (lastY === null) return;
+      lastY = null;
+      if (e.timeStamp - lastT > 100 || Math.abs(vel) < 0.3) return; // se detuvo antes de soltar
+      let t = performance.now();
+      const step = (now) => {
+        const dt = now - t; t = now;
+        push(vel * dt); vel *= Math.pow(0.996, dt);
+        fling = Math.abs(vel) > 0.05 ? requestAnimationFrame(step) : 0;
+      };
+      fling = requestAnimationFrame(step);
+    }, { capture: true, passive: true });
   }
 
   send(d) { if (this.ws?.readyState === 1) this.ws.send(JSON.stringify({ t: 'i', d })); }

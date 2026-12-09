@@ -458,7 +458,7 @@ const server = http.createServer((req, res) => {
 
 // ---------- terminal por WebSocket ----------
 // Cliente -> servidor: JSON {t:'i', d:'texto'} | {t:'p', d:'texto', img:[rutas]} (imágenes + texto + Enter) | {t:'r', c:cols, r:rows} |
-// {t:'f'} (tomar el tamaño) | {t:'v', see, size} (página a la vista, terminal a la vista). Servidor -> cliente: texto crudo.
+// {t:'f'} (tomar el tamaño) | {t:'w', n} (scroll, n>0 hacia arriba) | {t:'v', see, size} (página a la vista, terminal a la vista). Servidor -> cliente: texto crudo.
 const wss = new WebSocketServer({ noServer: true, maxPayload: 1024 * 1024 });
 
 server.on('upgrade', (req, socket, head) => {
@@ -489,7 +489,7 @@ function attach(ws, pane, params) {
   const term = pty.spawn('tmux', ['select-window', '-t', pane, ';', 'select-pane', '-t', pane, ';', 'attach-session', ...(params.get('nosize') ? ['-f', 'ignore-size'] : []), '-t', pane],
     { name: 'xterm-256color', cols, rows, cwd: os.homedir(), env });
 
-  let seen = false, closed = false, sized = !params.get('nosize');
+  let seen = false, closed = false, sized = !params.get('nosize'), scrolling = Promise.resolve(), scrollPending = null;
   const see = (on) => { if (on !== seen) { seen = on; watching.set(pane, Math.max((watching.get(pane) || 0) + (on ? 1 : -1), 0)); } };
   see(true);
   const write = (d) => { if (!closed) term.write(d); };
@@ -509,6 +509,13 @@ function attach(ws, pane, params) {
         sized = Boolean(m.size);
         tmux.tmux(['refresh-client', '-t', term.ptsName, '-f', sized ? '!ignore-size' : 'ignore-size']).catch(() => {});
       }
+    } else if (m.t === 'w' && Number.isFinite(m.n)) {
+      // Scroll (rueda o dedo): de a uno para no desordenar los eventos.
+      // Lo que llegue mientras se aplica uno se suma y va junto, para no hacer cola.
+      if (scrollPending === null) {
+        scrollPending = m.n;
+        scrolling = scrolling.then(() => { const n = scrollPending; scrollPending = null; return tmux.scroll(pane, n); }).catch(() => {});
+      } else scrollPending += m.n;
     } else if (m.t === 'r') term.resize(Math.min(Math.max(m.c | 0, 20), 400), Math.min(Math.max(m.r | 0, 5), 200));
     // Con window-size latest manda el último cliente que escribió: si fue la laptop, este cliente queda recortado.
     // switch-client lo vuelve el último y la ventana toma su tamaño sin reconectar.
