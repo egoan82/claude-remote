@@ -1,6 +1,7 @@
 /* Claude Remote — «Consola»: densa, tipo IDE, angular. Tema claro/oscuro con [data-theme] en <html>;
-   [data-term="dark"] mantiene la terminal oscura con el tema claro. */
-:root, :root[data-theme="dark"] {
+   [data-term="dark"] mantiene la terminal oscura con el tema claro; [data-office] es el tema de la oficina
+   (puede diferir del de la app), y redeclara los tokens dentro de #office / #office-inner. */
+:root, :root[data-theme="dark"], :root[data-office="dark"] :is(#office, #office-inner) {
   --bg: #0c0f13; --surface: #12161b; --surface2: #1a1f26; --line: #242b33;
   --text: #e5eaf0; --muted: #8a95a2; --accent: #3fd1b5; --accent-ink: #04211b;
   --term: #090b0e; --term-text: #cfd7df; --term-muted: #8a95a2; --term-accent: #3fd1b5;
@@ -11,7 +12,7 @@
   --shadow: 0 24px 60px -20px rgba(0, 0, 0, .8);
   color-scheme: dark;
 }
-:root[data-theme="light"] {
+:root[data-theme="light"], :root[data-office="light"] :is(#office, #office-inner) {
   --bg: #f2f4f6; --surface: #ffffff; --surface2: #e9edf1; --line: #d9dfe5;
   --text: #10151b; --muted: #5a6572; --accent: #0b8f78; --accent-ink: #ffffff;
   --term: #ffffff; --term-text: #1c242c; --term-muted: #5a6572; --term-accent: #0b8f78;
@@ -409,7 +410,6 @@ kbd { font: 600 12px var(--mono); background: var(--surface2); border: 1px solid
 #btn-snippets, #btn-image { width: 40px; height: 46px; color: var(--muted); }
 #btn-image { display: none; }
 #btn-image.busy { animation: breathe 1s ease-in-out infinite; }
-#term-view[data-view="chat"] #btn-snippets { display: none; }
 #term-view[data-view="chat"] #prompt .caret { display: none; }
 #term-view[data-view="chat"] #prompt textarea { font-family: var(--font); }
 #term-view[data-view="chat"] #btn-image { display: inline-flex; order: -1; height: 46px; }

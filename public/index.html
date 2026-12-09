@@ -12,6 +12,8 @@
       var dark = t === 'dark' || (t === 'auto' && matchMedia('(prefers-color-scheme: dark)').matches);
       r.dataset.theme = dark ? 'dark' : 'light';
       if (!dark && g('darkTerm', '1') === '1') r.dataset.term = 'dark';
+      var o = g('officeTheme', 'app');
+      r.dataset.office = o === 'light' || o === 'dark' ? o : r.dataset.theme;
     })();
   </script>
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -23,6 +25,7 @@
   <link rel="apple-touch-icon" href="/icon-192.png">
   <link rel="stylesheet" href="/vendor/xterm.css">
   <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/office.css">
 </head>
 <body>
   <!-- Riel de íconos (escritorio) -->
@@ -32,6 +35,7 @@
     <button id="btn-rail-new" class="ghost icon" title="Nueva sesión" aria-label="Nueva sesión"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/><path d="M12 5v14"/></svg></button>
     <button id="btn-rail-snippets" class="ghost icon" title="Comandos guardados" aria-label="Comandos guardados"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16z"/></svg></button>
     <button id="btn-history" class="ghost icon" title="Chat (historial)" aria-label="Chat (historial)"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l4 2"/></svg></button>
+    <button id="btn-office" class="ghost icon" title="Oficina" aria-label="Oficina"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="1.5"/><path d="M3 12h7M14 12h7M12 3v6M12 15v6"/></svg></button>
     <span class="grow"></span>
     <button id="btn-settings" class="ghost icon" title="Ajustes" aria-label="Ajustes"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 4h-7"/><path d="M10 4H3"/><path d="M21 12h-9"/><path d="M8 12H3"/><path d="M21 20h-5"/><path d="M12 20H3"/><path d="M14 2v4"/><path d="M8 10v4"/><path d="M16 18v4"/></svg></button>
   </nav>
@@ -40,6 +44,7 @@
   <section id="list-view" class="view">
     <header class="bar" id="list-bar">
       <h1 class="brand"><span class="logo" aria-hidden="true">&gt;_</span>Claude Remote</h1>
+      <button id="btn-office-m" class="ghost icon" title="Oficina" aria-label="Oficina"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="1.5"/><path d="M3 12h7M14 12h7M12 3v6M12 15v6"/></svg></button>
       <button id="btn-settings-m" class="ghost icon" title="Ajustes" aria-label="Ajustes"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 4h-7"/><path d="M10 4H3"/><path d="M21 12h-9"/><path d="M8 12H3"/><path d="M21 20h-5"/><path d="M12 20H3"/><path d="M14 2v4"/><path d="M8 10v4"/><path d="M16 18v4"/></svg></button>
       <button id="btn-new" class="primary icon" title="Nueva sesión" aria-label="Nueva sesión"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/><path d="M12 5v14"/></svg></button>
     </header>
@@ -270,6 +275,7 @@
       <div class="srow"><span>Tema</span><div class="seg" id="theme-seg" role="group" aria-label="Tema"><button type="button" data-theme="auto">auto</button><button type="button" data-theme="light">claro</button><button type="button" data-theme="dark">oscuro</button></div></div>
       <div class="srow"><span>Letra terminal</span><div class="fstep"><button type="button" class="ghost" data-font="-1" aria-label="Letra más pequeña">−</button><span class="font-val"></span> px<button type="button" class="ghost" data-font="1" aria-label="Letra más grande">+</button></div></div>
       <label class="srow"><span>Terminal oscura en tema claro<small>La terminal mantiene fondo oscuro</small></span><input type="checkbox" class="sw" id="set-darkterm"></label>
+      <div class="srow"><span>Tema de la oficina<small>Puede ser distinto al de la app</small></span><div class="seg" id="office-theme-seg" role="group" aria-label="Tema de la oficina"><button type="button" data-otheme="app">app</button><button type="button" data-otheme="light">claro</button><button type="button" data-otheme="dark">oscuro</button></div></div>
       <h2>Avisos</h2>
       <label class="srow"><span>Avisos push<small id="push-note"></small></span><input type="checkbox" class="sw" id="btn-push"></label>
       <label class="srow"><span>Avisar al terminar<small>También cuando Claude termina su turno</small></span><input type="checkbox" class="sw" id="set-stop"></label>
@@ -283,6 +289,39 @@
     <footer id="app-version"></footer>
   </dialog>
 
+  <dialog id="office" aria-label="Oficina">
+    <div id="office-inner">
+      <header class="bar" id="office-bar">
+        <button class="ghost icon" id="btn-close-office" aria-label="Volver"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg></button>
+        <h1>Oficina</h1>
+        <div class="seg hidden" id="office-wings" role="group" aria-label="Ala"></div>
+        <div id="office-counts" aria-live="polite"></div>
+        <button class="ghost icon" id="btn-office-detach" title="Desacoplar: ver la oficina mientras usas el chat" aria-label="Desacoplar"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="1.5"/><rect x="12" y="12" width="7" height="6" rx="1"/></svg></button>
+        <button class="ghost icon" id="btn-office-window" title="Abrir en una ventana aparte (para otro monitor; se puede maximizar)" aria-label="Abrir en ventana aparte"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h6v6M20 4l-8 8"/><path d="M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></svg></button>
+        <button class="ghost icon hidden" id="btn-office-expand" title="Pantalla completa" aria-label="Pantalla completa"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg></button>
+      </header>
+      <div id="office-sub">
+        <div class="seg" id="office-tabs" role="group" aria-label="Filtrar"><button type="button" data-show="all" aria-pressed="true">Todas<span class="n"></span></button><button type="button" data-show="attention" aria-pressed="false">Atención<span class="n"></span></button><button type="button" data-show="active" aria-pressed="false">Activas<span class="n"></span></button></div>
+        <div class="seg" id="office-mode" role="group" aria-label="Vista"><button type="button" data-mode="map" aria-pressed="true">Mapa</button><button type="button" data-mode="list" aria-pressed="false">Lista</button></div>
+      </div>
+      <p id="office-live" class="sr-only" aria-live="polite"></p>
+      <p id="office-conn" class="hidden">Sin conexión con la laptop: reintentando…</p>
+      <section id="office-desk" class="hidden" aria-label="Tu oficina: lo que te espera"></section>
+      <div id="office-compact" class="hidden"></div>
+      <div id="office-body">
+        <div id="office-map">
+          <div id="office-empty" class="hidden"><span class="logo big" aria-hidden="true">&gt;_</span><strong>No hay sesiones abiertas</strong><span>Cuando abras una sesión de Claude aparecerá aquí su oficina.</span></div>
+          <svg id="office-svg" role="group" aria-label="Plano de sesiones"></svg>
+          <div id="office-list" class="hidden"></div>
+        </div>
+        <aside id="office-flow" aria-label="Flujo">
+          <button type="button" id="flow-head"><b>Flujo</b><span id="flow-n"></span><span class="chev" aria-hidden="true">▴</span></button>
+          <ol id="flow-list"></ol>
+        </aside>
+      </div>
+    </div>
+  </dialog>
+
   <script src="/vendor/xterm.js"></script>
   <script src="/vendor/addon-fit.js"></script>
   <script src="/vendor/highlight.js"></script>
@@ -290,5 +329,6 @@
   <script src="/vendor/hl-nginx.js"></script>
   <script src="/vendor/hl-powershell.js"></script>
   <script src="/app.js"></script>
+  <script src="/office.js"></script>
 </body>
 </html>

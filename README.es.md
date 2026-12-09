@@ -70,6 +70,7 @@ El servidor es un solo proceso de Node.js (sin frameworks ni paso de compilació
 | ➕ **Sesión nueva con buscador de proyectos** | Un asistente de 3 pasos (proyecto, comando, nombre) para arrancar Claude en cualquiera de tus repos: busca por nombre o carpeta (sin importar tildes ni mayúsculas, los recientes primero) o escribe una ruta, y marca como favoritas las carpetas que usas a diario. Elige el comando o alias (o una terminal sola, sin Claude) y, si quieres, un nombre para la sesión. |
 | 🔖 **Comandos guardados** | Guarda comandos o prompts frecuentes en tu computadora e insértalos en la caja de texto, o envíalos con un toque, desde cualquier dispositivo. |
 | 🧩 **/skills en el chat** | Escribe `/skills` en el chat para ver las skills de la sesión (de usuario, del proyecto y de los plugins activos de esa cuenta) con buscador; toca una para escribir `/nombre` en la caja de texto. |
+| 🏢 **Oficina** | Un plano en vivo de todas las sesiones de Claude Code de la computadora: cada sesión una oficina, cada subagente un escritorio, y mensajeros que caminan entre oficinas y hasta la tuya cuando una sesión te necesita. Solo metadatos, sin gastar tokens. |
 | 🏷️ **Títulos de `/rename`** | Si le pusiste nombre a la conversación con `/rename` de Claude Code, se muestra ese nombre en vez del de la carpeta. |
 | 🪟 **Escritorio tipo IDE y vista dividida** | En la computadora tienes un espacio de trabajo tipo IDE: un riel de íconos, un panel de sesiones, una pestaña por sesión abierta y una barra de teclas. Divide las pestañas abiertas lado a lado (hasta 4) en cuadrícula, columnas o filas, u oculta el panel de sesiones para que las terminales usen todo el ancho. En el celular, toca el título de la terminal para saltar a otra sesión. |
 | ⚙️ **Ajustes** | Tema, tamaño de letra de la terminal, avisos push, opciones del teclado y la vibración, la ayuda de teclas y una vista de solo lectura de la configuración del servidor (sin secretos), todo en una pantalla. |
@@ -236,6 +237,7 @@ Cada sesión de Claude Code que corre en tmux aparece como una tarjeta de tres l
    - **Espera**: la pregunta, p. ej. *¿Editar CartSummary.tsx?*. En el celular estas van primero.
    - **Trabaja**: la línea del spinner de Claude, p. ej. *Testing… · 34s · 1.2k tokens*.
    - **Agente / N agentes**: el primer agente y su tarea, p. ej. *Explore: Mapping the storage layer*.
+   - **Pregunta**: Claude cerró su turno con una pregunta en texto (sin menú). Cuenta en *Atención* y se quita en cuanto le escribes a la sesión.
    - **Libre**: la primera oración de la última respuesta de Claude.
    - **Terminó** (Claude salió): *Toca para retomar o empezar otra*.
    - **Terminal** (una terminal sola abierta desde **Nueva**, cuadrito hueco): el último `$ comando`.
@@ -331,7 +333,7 @@ El contenido de la transcripción siempre se escapa antes de darle formato.
 
 Una pantalla propia (a pantalla completa en el celular; el engranaje del riel de íconos en la computadora):
 
-- **Apariencia**: **Tema** `auto | claro | oscuro` (auto sigue al sistema), **Letra terminal** (− N px +) y **Terminal oscura en tema claro** (activada por defecto).
+- **Apariencia**: **Tema** `auto | claro | oscuro` (auto sigue al sistema), **Letra terminal** (− N px +), **Terminal oscura en tema claro** (activada por defecto) y **Tema de la oficina** (`app | claro | oscuro`, puede ser distinto al de la app).
 - **Avisos**: **Avisos push** suscribe o da de baja este dispositivo (reemplaza al antiguo botón 🔔; al apagarlo se da de baja). **Avisar al terminar** además avisa a este dispositivo cada vez que Claude termina su turno. **Mostrar teclas** y **Vibrar al tocar teclas**.
 - **Ayuda**: **Qué hace cada tecla**, la ayuda de teclas que antes estaba en el botón **?**.
 - **Servidor · solo lectura**: `CLAUDE_CMDS`, `PROJECT_ROOTS`, `ALLOWED_LOGINS` (abreviado), `LAPTOP_TERMINAL` y `NOTIFY_ON_STOP`, leídos de `GET /api/config`, que no expone ningún secreto. Se cambian en el entorno (ver [Configuración](#configuración)).
@@ -339,11 +341,33 @@ Una pantalla propia (a pantalla completa en el celular; el engranaje del riel de
 
 El tema, el tamaño de letra y los interruptores se guardan en cada dispositivo.
 
+### Oficina
+
+<p align="center"><img src="docs/screenshots/office-flow.gif" width="100%" alt="La oficina: sesiones, subagentes y mensajeros entre ellas (datos de ejemplo)"></p>
+
+Un plano en vivo de **todas** las sesiones de Claude Code de la computadora, de todas las carpetas de config (`~/.claude`, `~/.claude-work`…), que se abre con el botón **▦**. Cada sesión es una oficina, cada subagente un escritorio con una persona que muestra su tipo y lo que hace (*busca*, *lee*, *edita*, *ejecuta*, *piensa*…), y los muros toman el color del estado. Las oficinas se agrupan por cuenta (*ala*).
+
+- **Tu oficina** («Tú»), siempre arriba: cada sesión que te espera manda un mensajero que hace fila en tu puerta con un sobre ámbar (**?** pregunta, **candado** permiso, **campana** tu turno), y regresa en teal cuando respondes. Encima del plano, la franja de pendientes (del más antiguo al más reciente) abre cada sesión con un toque. Tu oficina es solo visual: tocarla no hace nada.
+- **Mensajeros entre sesiones**: los `SendMessage` entre sesiones caminan de puerta a puerta por los pasillos; las respuestas llevan ↩.
+- **Flujo**: panel lateral (hoja plegable en el celular) con los mensajes y lo que cambió desde que abriste la oficina: subagentes que nacen o terminan, sesiones que abren, cierran o te esperan. Tocar un mensaje repite su recorrido.
+- Filtros **Todas / Atención / Activas**, una pestaña por ala, y **Mapa | Lista** (la lista es la misma información en texto, la alternativa accesible al plano).
+- En computadora el plano **se ajusta a la ventana** sin barras de scroll: elige la distribución que se ve más grande y deja que las alas compartan fila. Solo si quedaría por debajo de ~55 % vuelve el scroll. En el celular es una columna con scroll.
+- Tocar una oficina abre esa sesión; **Atrás** vuelve luego a la oficina (si la abriste desde la lista, vuelve a la lista).
+- **Desacoplar**: ventana flotante siempre encima en Chrome de escritorio (Document Picture-in-Picture), o una mini-ventana movible en lo demás, para verla mientras usas el chat. El botón ↗ la abre en una ventana aparte para otro monitor.
+- Tiene su propio tema claro u oscuro en Ajustes (*Tema de la oficina*).
+
+Muestra **solo metadatos, nunca el texto de la conversación**, y no gasta tokens: lee archivos que Claude Code ya escribe (`sessions/<pid>.json`, las transcripciones y los `.meta.json` de los subagentes), servidos por `GET /api/office` y `GET /api/office/watch` (SSE). `OFFICE_CONFIG_DIRS` elige las carpetas que se leen; `node scripts/office-dump.mjs [--watch] [--json]` muestra lo que detecta. El GIF de arriba usa datos inventados y se puede volver a grabar con los scripts de [`docs/office-demo/`](docs/office-demo/).
+
+<p align="center"><img src="docs/screenshots/phone-office.png" width="240" alt="Oficina en el celular">&nbsp;&nbsp;<img src="docs/screenshots/phone-office-list.png" width="240" alt="Vista Lista de la oficina"><br><sub>Oficina en el celular · Vista Lista</sub></p>
+
+<img src="docs/screenshots/desktop-office.png" alt="Oficina en computadora, ajustada a la ventana" width="100%">
+<img src="docs/screenshots/desktop-office-light.png" alt="Oficina con el tema claro" width="100%">
+
 ### Escritorio
 
 En pantallas de 1024 px o más tienes un espacio de trabajo tipo IDE:
 
-- **Riel de íconos** a la izquierda: **Sesiones** (muestra u oculta el panel de sesiones, también con **Alt+\\**; se recuerda), **Nueva**, **Comandos guardados**, **Chat** y **Ajustes**.
+- **Riel de íconos** a la izquierda: **Sesiones** (muestra u oculta el panel de sesiones, también con **Alt+\\**; se recuerda), **Nueva**, **Comandos guardados**, **Chat**, **Oficina** y **Ajustes**.
 - **Panel de sesiones**: la lista de sesiones con un orden fijo (por creación) para que las filas no salten; las que esperan respuesta siguen resaltadas.
 - **Pestañas**: una pestaña por sesión abierta (la × cierra la pestaña, no la sesión), con el selector **Terminal | Chat**, **⊞ Dividir** y **⏻ Terminar** al lado.
 - **Barra de teclas** por grupos: `[RESPONDER 1 2 3] [Esc Tab ⇧Tab] [← ↑ ↓ →] ↵ Enter … A− 13 A+ ■ Ctrl+C`. El grupo **Responder** (solo en Terminal; en Chat las respuestas van en la tarjeta) se pone ámbar mientras Claude espera, con tantos números como opciones. Debajo, el prompt **❯ Escribe a Claude…** con el botón de adjuntar y **Enviar ↵**.
@@ -389,6 +413,7 @@ Todo se configura con variables de entorno: en el servicio de systemd, o delante
 | `ALLOW_ANY_TAILNET` | *(apagado)* | `1` deja entrar a cualquier dispositivo de tu tailnet cuando ambas listas están vacías. Sin esto, el acceso por la tailnet se rechaza. |
 | `CLAUDE_CMDS` | `claude` | Comandos o alias que ofrece *Nueva*, separados por coma; el primero es el de por defecto. Solo se aceptan nombres con `[A-Za-z0-9_.-]`. |
 | `PROJECT_ROOTS` | `~/projects:~/code:~/src` | Carpetas (separadas por `:`) cuyos subdirectorios directos con git se listan en *Nueva*. Las que no existen se ignoran. |
+| `OFFICE_CONFIG_DIRS` | todas las `~/.claude*` con carpeta `sessions/` | Carpetas de config de Claude (separadas por `:`) que lee la Oficina. |
 | `NOTIFY_ON_STOP` | *(apagado)* | `1` avisa a **todos** los dispositivos cada vez que Claude termina y te espera. Sin esto, solo avisa a los que activaron *Ajustes → Avisar al terminar*. |
 | `LAPTOP_TERMINAL` | `gnome-terminal --` | Terminal que usa *Abrir en la laptop*; se le agrega `tmux attach-session -t <panel>`. Ej.: `x-terminal-emulator -e` o `kitty`. |
 | `DATA_DIR` | `./data` | Dónde se guardan las llaves VAPID (`vapid.json`) y las suscripciones push (`subscriptions.json`). Se crea con permisos 0700; las llaves se generan solas la primera vez. |

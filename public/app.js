@@ -73,6 +73,7 @@ $('#confirm').addEventListener('click', (e) => { if (e.target === e.currentTarge
 
 // ---------------- tema ----------------
 // theme: 'auto' (sigue al sistema) | 'light' | 'dark'. darkTerm: la terminal sigue oscura con el tema claro.
+// officeTheme: 'app' (igual que la app) | 'light' | 'dark' → data-office en <html>.
 const DARK_OS = matchMedia('(prefers-color-scheme: dark)');
 const cssVar = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
 const termTheme = () => {
@@ -85,12 +86,17 @@ function applyTheme() {
   const r = document.documentElement;
   r.dataset.theme = dark ? 'dark' : 'light';
   if (!dark && store.get('darkTerm', '1') === '1') r.dataset.term = 'dark'; else delete r.dataset.term;
+  const o = store.get('officeTheme', 'app');
+  r.dataset.office = o === 'light' || o === 'dark' ? o : r.dataset.theme;
   document.querySelector('meta[name="theme-color"]').content = dark ? '#0c0f13' : '#f2f4f6';
   for (const b of document.querySelectorAll('#theme-seg button')) b.setAttribute('aria-pressed', String(b.dataset.theme === t));
+  for (const b of document.querySelectorAll('#office-theme-seg button')) b.setAttribute('aria-pressed', String(b.dataset.otheme === o));
   const th = termTheme();
   for (const x of tiles) x.term.options.theme = th; // se llama solo después de declarar tiles
 }
 DARK_OS.addEventListener('change', applyTheme);
+// Otras ventanas de la app (p. ej. la oficina en ventana aparte) siguen el tema que elijas en esta.
+window.addEventListener('storage', (e) => { if (e.key === 'theme' || e.key === 'darkTerm' || e.key === 'officeTheme') applyTheme(); });
 
 // Explica en claro por qué falló la lista (fetch solo dice «Failed to fetch» / «Load failed»).
 function connError(err) {
@@ -106,13 +112,15 @@ let lastSessions = [];
 
 // Orden fijo (por creación del panel) para la barra lateral, la hoja de sesiones y los atajos: así no saltan.
 const stableOrder = (list) => [...list].sort((a, b) => Number(a.pane.slice(1)) - Number(b.pane.slice(1)));
+// Te necesita: espera respuesta en un menú o permiso, o cerró su turno con una pregunta en texto (ask).
+const needsYou = (s) => s.state === 'waiting' || Boolean(s.ask);
 // Celular: primero las que esperan respuesta y luego por actividad.
-const urgentOrder = (list) => [...list].sort((a, b) => (a.state === 'waiting' ? -1 : 0) - (b.state === 'waiting' ? -1 : 0) || b.activity - a.activity);
+const urgentOrder = (list) => [...list].sort((a, b) => (needsYou(a) ? -1 : 0) - (needsYou(b) ? -1 : 0) || b.activity - a.activity);
 
 // Filtro de la lista: todas, atención (espera respuesta), activas (trabajando o con agentes) y libres.
 const FILTERS = {
   all: () => true,
-  attention: (s) => s.state === 'waiting',
+  attention: needsYou,
   active: (s) => s.state === 'working' || s.state === 'agents',
   idle: (s) => s.state === 'idle',
 };
@@ -138,19 +146,19 @@ function repliesHtml(s) {
 }
 function rowHtml(s, i, compact = false) {
   const st = s.status || {};
-  const label = s.state === 'agents' ? (s.agents > 1 ? `${s.agents} agentes` : 'Agente') : ROW_LABEL[s.state];
+  const label = s.ask ? 'Pregunta' : s.state === 'agents' ? (s.agents > 1 ? `${s.agents} agentes` : 'Agente') : ROW_LABEL[s.state];
   const l3 = s.state === 'term' ? [s.target, short(s.cwd || '')] : [s.target, s.account, st.model, st.ctxPct != null && `ctx ${st.ctxPct}%`, st.branch];
   const a = rowActs(s);
   const replies = s.state === 'waiting' && !compact ? repliesHtml(s) : '';
   const lapBtn = (cls) => `<button type="button" class="open-laptop${cls}" title="Abrir en la laptop" aria-label="Abrir en la laptop">${svg(LAPTOP)}${cls ? '<span>Laptop</span>' : ''}</button>`;
   const closeBtn = (cls) => `<button type="button" class="close-pane${cls}" title="Cerrar la sesión" aria-label="Cerrar la sesión">${svg(ICON.x)}${cls ? '<span>Cerrar</span>' : ''}</button>`;
   return `
-    <li class="card${compact ? ' compact' : ''}" data-st="${s.state}" data-pane="${esc(s.pane)}"${DESK.matches && !compact ? ' draggable="true"' : ''}>
+    <li class="card${compact ? ' compact' : ''}" data-st="${s.ask ? 'waiting' : s.state}" data-pane="${esc(s.pane)}"${DESK.matches && !compact ? ' draggable="true"' : ''}>
       ${compact ? '' : `<div class="row-acts">${a.laptop ? lapBtn(' big') : ''}${a.close ? closeBtn(' big') : ''}</div>`}
       <div class="row-main">
         <div class="l1"><i class="sq"></i><span class="name">${esc(s.title || s.project)}</span>${s.attached ? `<span title="Abierta en una terminal de la laptop">${svg(LAPTOP, 'i lap')}</span>` : ''}<span class="when">${ago(s.activity)}</span>${compact ? '' : `<span class="hov">${a.laptop ? lapBtn('') : ''}${a.close ? closeBtn('') : ''}</span><span class="slot"></span><button type="button" class="split-btn" title="Agregar a la vista dividida${i < 9 ? ` · Alt+${i + 1} la abre` : ''}" aria-label="Agregar a la vista dividida">+</button>`}</div>
         <div class="rbody">
-          <div class="l2"><span class="st">${esc(label)}</span><span class="sum">${esc(s.summary || '')}</span></div>
+          <div class="l2"><span class="st">${esc(label)}</span><span class="sum">${esc(s.ask || s.summary || '')}</span></div>
           <div class="l3" title="${esc(s.cwd || '')}">${l3.filter(Boolean).map(esc).join(' · ')}</div>
           ${replies}
         </div>
@@ -194,8 +202,10 @@ async function refresh() {
     $('#list-foot').classList.remove('off');
     if (!tiles.length) { $('#conn').className = 'dot on'; $('#conn').textContent = 'conectado'; }
     renderList();
-    const waiting = list.filter((s) => s.state === 'waiting').length;
+    const waiting = list.filter(needsYou).length;
     document.title = waiting ? `(${waiting}) Claude Remote` : 'Claude Remote';
+    // Y en el ícono de la app instalada.
+    if (navigator.setAppBadge) (waiting ? navigator.setAppBadge(waiting) : navigator.clearAppBadge()).catch(() => {});
     // Pestañas de sesiones que ya no existen.
     const alive = new Set(list.map((s) => s.pane));
     if (openTabs.some((p) => !alive.has(p))) { openTabs = openTabs.filter((p) => alive.has(p) || tiles.some((t) => t.pane === p && t.born >= asked)); saveTabs(); }
@@ -221,15 +231,21 @@ async function refresh() {
   }
 }
 
+// backToOffice: la sesión se abrió tocándola en la oficina; Atrás vuelve a la oficina en vez de a la lista.
+let backToOffice = false;
 function showList() {
+  const toOffice = backToOffice;
+  backToOffice = false;
   closeTerms();
   refresh();
+  if (toOffice) window.office?.open();
 }
 
 // Abre una sesión sin que hayas tocado la página (aviso push o enlace ?pane=). Chrome en Android salta con Atrás
 // las entradas de historial creadas sin un toque, así que Atrás cerraba la app. CloseWatcher sí atrapa ese Atrás.
 let backWatcher = null;
 function openFromOutside(pane) {
+  backToOffice = false;
   const same = pane === currentPane && tiles.some((t) => t.pane === pane);
   if (DESK.matches) return same || openPane(pane, false);
   history.replaceState(null, '', '/');
@@ -818,7 +834,7 @@ function updateTermInfo() {
     }
   }
   // Celular: cuántas otras sesiones esperan respuesta, junto al título.
-  const others = lastSessions.filter((s) => s.state === 'waiting' && s.pane !== currentPane).length;
+  const others = lastSessions.filter((s) => needsYou(s) && s.pane !== currentPane).length;
   $('#switch-count').textContent = others || '';
   $('#switch-count').classList.toggle('hidden', !others);
   renderTabs();
@@ -874,7 +890,9 @@ function closeTab(pane) {
 }
 
 // Abre un panel. Si ya está en el split, solo le pasa el foco; si no, se ve solo (y el split se deshace).
-function openPane(pane, push) {
+function openPane(pane, push, from) {
+  // Un toque nuevo decide a dónde vuelve Atrás; cambiar de sesión desde la terminal (push=false) lo conserva.
+  if (push) backToOffice = from === 'office';
   if (push && backWatcher) { backWatcher.destroy(); backWatcher = null; }
   if (!openTabs.includes(pane)) { openTabs.push(pane); saveTabs(); }
   if (DESK.matches && split.length > 1 && split.includes(pane)) showPanes(split, pane);
@@ -2413,6 +2431,7 @@ function openSettings() {
 for (const id of ['#btn-settings', '#btn-settings-m']) $(id).addEventListener('click', openSettings);
 $('#btn-close-settings').addEventListener('click', () => $('#settings').close());
 $('#theme-seg').addEventListener('click', (e) => { const t = e.target.closest('button')?.dataset.theme; if (t) { store.set('theme', t); applyTheme(); } });
+$('#office-theme-seg').addEventListener('click', (e) => { const t = e.target.closest('button')?.dataset.otheme; if (t) { store.set('officeTheme', t); applyTheme(); } });
 $('#settings').addEventListener('click', (e) => { const b = e.target.closest('[data-font]'); if (b) setFont(Number(b.dataset.font)); });
 $('#set-darkterm').addEventListener('change', (e) => { store.set('darkTerm', e.target.checked ? '1' : '0'); applyTheme(); });
 const applyKeys = () => $('#term-view').classList.toggle('no-keys', store.get('showKeys', '1') !== '1');
@@ -2451,3 +2470,6 @@ const initial = new URLSearchParams(location.search).get('pane');
 if (initial && /^%\d+$/.test(initial)) {
   refresh().then(() => openFromOutside(initial));
 } else showList();
+
+// Vista «Oficina» (public/office.js): plano en vivo de todas las sesiones.
+for (const id of ['#btn-office', '#btn-office-m']) $(id).addEventListener('click', () => window.office?.open());

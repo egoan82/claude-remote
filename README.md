@@ -72,6 +72,7 @@ The server is a single Node.js process (no framework, no build step) bound to `1
 | ➕ **New session with project search** | A 3-step stepper (project, command, name) to start Claude in any of your repos: search by name or folder (accents and case ignored, recent ones first) or type a path, and star the folders you use every day as favorites. Choose which command or alias to run (or a plain shell without Claude) and, optionally, a session name. |
 | 🔖 **Saved commands** | Save frequent commands or prompts on your computer and insert them into the prompt box, or send them with one tap, from any device. |
 | 🧩 **/skills in the chat** | Type `/skills` in the chat to browse the session's skills (user, project and enabled plugins of that account) with search; tap one to write `/name` in the prompt box. |
+| 🏢 **Office** | A live map of every Claude Code session on the computer: each session a room, each subagent a desk, and messengers walking between rooms and to your own office when a session needs you. Metadata only, no tokens. |
 | 🏷️ **`/rename` titles** | If you named a conversation with Claude Code's `/rename`, that name is shown instead of the folder name. |
 | 🪟 **Desktop workspace + split view** | On a computer you get an IDE-like layout: an icon rail, a sessions panel, one tab per open session, and a key bar. Split the open tabs side by side (up to 4) as a grid, columns or rows, or hide the sessions panel to give the terminals the full width. On the phone, tap the terminal title to jump to another session. |
 | ⚙️ **Settings** | Theme, terminal font size, push notifications, key pad and vibration options, the keys help, and a read-only view of the server configuration (no secrets), all in one screen. |
@@ -238,6 +239,7 @@ Every Claude Code session running in tmux appears as a card with three lines:
    - **Espera** (waiting for you): the question, e.g. *¿Editar CartSummary.tsx?* (Edit CartSummary.tsx?). These cards are sorted first on the phone.
    - **Trabaja** (working): Claude's spinner line, e.g. *Testing… · 34s · 1.2k tokens*.
    - **Agente / N agentes** (waiting for background agents): the first agent and its task, e.g. *Explore: Mapping the storage layer*.
+   - **Pregunta** (question): Claude ended its turn with a question in plain text (no menu). It counts under *Atención* and clears as soon as you write to the session.
    - **Libre** (idle): the first sentence of Claude's last reply.
    - **Terminó** (Claude exited): *Toca para retomar o empezar otra* (tap to resume or start another).
    - **Terminal** (a plain terminal opened from **Nueva**, hollow square): the last `$ command`.
@@ -333,7 +335,7 @@ Transcript content is always HTML-escaped before formatting.
 
 A screen of its own (full screen on the phone; the gear in the icon rail on a computer):
 
-- **Apariencia** (Appearance): **Tema** (Theme) `auto | claro | oscuro` (auto | light | dark; auto follows the OS), **Letra terminal** (terminal font size, − N px +), and **Terminal oscura en tema claro** (keep the terminal dark in the light theme, on by default).
+- **Apariencia** (Appearance): **Tema** (Theme) `auto | claro | oscuro` (auto | light | dark; auto follows the OS), **Letra terminal** (terminal font size, − N px +), and **Terminal oscura en tema claro** (keep the terminal dark in the light theme, on by default) and **Tema de la oficina** (Office theme: `app | claro | oscuro`, it can differ from the app).
 - **Avisos** (Notifications): **Avisos push** subscribes or unsubscribes this device (it replaces the old 🔔 button; turning it off unsubscribes the device). **Avisar al terminar** (Notify when finished) also notifies this device every time Claude finishes its turn. **Mostrar teclas** (Show keys) and **Vibrar al tocar teclas** (Vibrate on key press).
 - **Ayuda** (Help): **Qué hace cada tecla** (What each key does), the key help that used to be behind the **?** button.
 - **Servidor · solo lectura** (Server · read only): `CLAUDE_CMDS`, `PROJECT_ROOTS`, `ALLOWED_LOGINS` (shortened), `LAPTOP_TERMINAL` and `NOTIFY_ON_STOP`, read from `GET /api/config`, which exposes no secrets. Change them in the environment (see [Configuration](#configuration)).
@@ -341,11 +343,33 @@ A screen of its own (full screen on the phone; the gear in the icon rail on a co
 
 Theme, font size and the toggles are stored on each device.
 
+### Office (“Oficina”)
+
+<p align="center"><img src="docs/screenshots/office-flow.gif" width="100%" alt="The office: sessions, subagents and messengers moving between them (demo data)"></p>
+
+A live map of **every** Claude Code session on the computer, from every config folder (`~/.claude`, `~/.claude-work`…), opened with the **▦** button. Each session is a room, each subagent a desk with a person showing its type and what it is doing (*busca*, *lee*, *edita*, *ejecuta*, *piensa*…), and the room's walls take the state colour. Rooms are grouped by account (*wing*).
+
+- **Your office** (“Tú”), always at the top: every session waiting for you sends a messenger that queues at your door with an amber envelope (**?** question, **lock** permission, **bell** your turn), and it walks back in teal when you answer. Above the map, the strip of pending items (oldest first) opens each session with one tap. Your office is decoration only: tapping it does nothing.
+- **Messengers between sessions**: `SendMessage` between sessions walks from door to door along the corridors; replies carry ↩.
+- **Flujo** (Flow): a side panel (a foldable sheet on the phone) with the messages and what changed since you opened the office: subagents starting or finishing, sessions opening, closing or waiting for you. Tap a message to replay its walk.
+- **Todas / Atención / Activas** filters, one tab per wing, and **Mapa | Lista** (the list is the same information as text, the accessible alternative to the map).
+- On a computer the map **fits the window** with no scrollbars: it picks the layout that looks largest, letting wings share a row. Only when it would shrink below ~55 % does it scroll instead. On the phone it is one column you scroll.
+- Tap a room to open that session; **Back** then returns to the office (opened from the list, it returns to the list).
+- **Desacoplar** (Detach): a floating always-on-top window in desktop Chrome (Document Picture-in-Picture), or a movable mini window elsewhere, so you can watch it while you use the chat. The ↗ button opens it in a separate window for a second monitor.
+- It has its own light/dark theme in Settings (*Tema de la oficina*).
+
+It shows **metadata only, never conversation text**, and uses no tokens: it reads files Claude Code already writes (`sessions/<pid>.json`, the transcripts and the subagents' `.meta.json`), served by `GET /api/office` and `GET /api/office/watch` (SSE). `OFFICE_CONFIG_DIRS` picks the folders to read; `node scripts/office-dump.mjs [--watch] [--json]` prints what it detects. The GIF above uses invented data and can be re-recorded with the scripts in [`docs/office-demo/`](docs/office-demo/).
+
+<p align="center"><img src="docs/screenshots/phone-office.png" width="240" alt="Office on the phone">&nbsp;&nbsp;<img src="docs/screenshots/phone-office-list.png" width="240" alt="Office list view"><br><sub>Office on the phone · List view</sub></p>
+
+<img src="docs/screenshots/desktop-office.png" alt="Office on a computer, fitted to the window" width="100%">
+<img src="docs/screenshots/desktop-office-light.png" alt="Office with the light theme" width="100%">
+
 ### Desktop
 
 On a screen 1024 px or wider you get an IDE-like workspace:
 
-- **Icon rail** on the left: **Sesiones** (Sessions; toggles the sessions panel, also **Alt+\\**, remembered), **Nueva** (New), **Comandos guardados** (Saved commands), **Chat** and **Ajustes** (Settings).
+- **Icon rail** on the left: **Sesiones** (Sessions; toggles the sessions panel, also **Alt+\\**, remembered), **Nueva** (New), **Comandos guardados** (Saved commands), **Chat**, **Oficina** (Office) and **Ajustes** (Settings).
 - **Sessions panel**: the session list with a stable order (by creation) so rows don't jump around; sessions waiting for you are still highlighted.
 - **Tabs**: one tab per open session (× closes the tab, not the session), with the **Terminal | Chat** segment, **⊞ Dividir** (Split) and **⏻ Terminar** (End session) next to them.
 - **Key bar** in groups: `[RESPONDER 1 2 3] [Esc Tab ⇧Tab] [← ↑ ↓ →] ↵ Enter … A− 13 A+ ■ Ctrl+C`. The **Responder** (Answer) group (Terminal only; in Chat the card has the answers) turns amber while Claude waits, with as many numbers as there are options. Below it, the prompt **❯ Escribe a Claude…** (Write to Claude…) with the attach button and **Enviar ↵** (Send).
@@ -391,6 +415,7 @@ All settings are environment variables. Put them in the systemd unit, or prefix 
 | `ALLOW_ANY_TAILNET` | *(off)* | `1` allows any device in your tailnet when both lists above are empty. Without it, tailnet access is rejected. |
 | `CLAUDE_CMDS` | `claude` | Comma-separated commands or shell aliases offered in *Nueva*; the first is the default. Only `[A-Za-z0-9_.-]` names are accepted. |
 | `PROJECT_ROOTS` | `~/projects:~/code:~/src` | Colon-separated folders whose direct children that are git repos are listed in *Nueva*. Missing folders are skipped. |
+| `OFFICE_CONFIG_DIRS` | every `~/.claude*` with a `sessions/` folder | Colon-separated Claude config folders the Office reads. |
 | `NOTIFY_ON_STOP` | *(off)* | `1` sends a push to **every** device each time Claude finishes and waits for you. Without it, only the devices that turned on *Ajustes → Avisar al terminar* get it. |
 | `LAPTOP_TERMINAL` | `gnome-terminal --` | Terminal command used by *Abrir en la laptop*; `tmux attach-session -t <pane>` is appended. E.g. `x-terminal-emulator -e` or `kitty`. |
 | `DATA_DIR` | `./data` | Where VAPID keys (`vapid.json`) and push subscriptions (`subscriptions.json`) are stored. Created with mode 0700 and generated on first run. |

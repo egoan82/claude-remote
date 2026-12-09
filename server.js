@@ -13,6 +13,7 @@ import * as push from './lib/push.js';
 import * as transcript from './lib/transcript.js';
 import * as snippets from './lib/snippets.js';
 import * as favorites from './lib/favorites.js';
+import * as office from './lib/office.js';
 import * as skills from './lib/skills.js';
 
 const ROOT = path.dirname(new URL(import.meta.url).pathname);
@@ -287,6 +288,46 @@ async function watchTranscript(req, res, pane) {
 // Paneles abiertos ahora mismo desde la PWA (para no mandar push de lo que ya estás viendo).
 const watching = new Map();
 
+// ---------- vista «Oficina» ----------
+// Una sola foto compartida: se recalcula cada OFFICE_TICK mientras alguien mira (y al pedirla), y el estado de
+// pantalla de tmux (espera, trabaja…) se mezcla por pid cada 3 s, porque leer las pantallas cuesta más.
+const OFFICE_TICK = 1500;
+const officeWatchers = new Set();
+let officePanes = new Map(), officePanesAt = 0, officeLast = '', officeTimer = null;
+
+async function officeSnapshot() {
+  if (Date.now() - officePanesAt > 3000) {
+    officePanesAt = Date.now();
+    const panes = await tmux.listClaudePanes().catch(() => []);
+    officePanes = new Map(panes.filter((x) => x.pid).map((x) => [x.pid, { ...x, ask: x.state === 'idle' ? transcript.pendingAsk(x.pid) : '' }]));
+  }
+  return office.snapshot(officePanes);
+}
+
+async function officeTick() {
+  const snap = await officeSnapshot();
+  const { at, ...rest } = snap;
+  const sig = JSON.stringify(rest);
+  if (sig === officeLast) return;
+  officeLast = sig;
+  const data = `data: ${JSON.stringify(snap)}\n\n`;
+  for (const res of officeWatchers) res.write(data);
+}
+
+async function watchOffice(req, res) {
+  res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store', 'x-accel-buffering': 'no', connection: 'keep-alive' });
+  res.write('retry: 2000\n\n');
+  res.write(`data: ${JSON.stringify(await officeSnapshot())}\n\n`);
+  officeWatchers.add(res);
+  officeTimer ||= setInterval(() => officeTick().catch(() => {}), OFFICE_TICK);
+  const ping = setInterval(() => res.write(': ping\n\n'), 25000);
+  req.on('close', () => {
+    clearInterval(ping);
+    officeWatchers.delete(res);
+    if (!officeWatchers.size) { clearInterval(officeTimer); officeTimer = null; officeLast = ''; }
+  });
+}
+
 // ---------- rutas ----------
 async function route(req, res) {
   const url = new URL(req.url, 'http://x');
@@ -330,6 +371,8 @@ async function route(req, res) {
       ...s, title: transcript.title(pid), tone: s.account ? tone(s.account) : null,
       // Libre: la primera oración de la última respuesta de Claude.
       summary: s.state === 'idle' ? transcript.lastReply(pid) || s.summary : s.summary,
+      // Terminó su turno con una pregunta en texto (sin menú): sigue «idle», pero pide tu atención.
+      ask: s.state === 'idle' ? transcript.pendingAsk(pid) || null : null,
     })));
   }
 
@@ -367,6 +410,9 @@ async function route(req, res) {
   if (relaunch && req.method === 'GET') return send(res, 200, await tmux.relaunchInfo(decodeURIComponent(relaunch[1])));
 
   // Avisos (SSE) cuando la transcripción del panel cambia: el chat recarga al instante en vez de esperar al sondeo.
+  if (p === '/api/office' && req.method === 'GET') return send(res, 200, await officeSnapshot());
+  if (p === '/api/office/watch' && req.method === 'GET') return watchOffice(req, res);
+
   const watch = p.match(/^\/api\/panes\/(%25\d+|%\d+)\/watch$/);
   if (watch && req.method === 'GET') return watchTranscript(req, res, decodeURIComponent(watch[1]));
 

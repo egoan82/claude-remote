@@ -166,6 +166,27 @@ const TERM_ENDED = [
   `${E}32mdev@laptop${E}0m:${E}34m~/code/data-pipeline${E}0m$ `,
 ].join('\r\n');
 
+// Office view: a fixed snapshot sent once over /api/office/watch (SSE). Same demo projects as the list.
+const osub = (id, type, tool, running = true) => ({ id, type, parent: null, depth: 1, model: 'demo', background: true, running, tool, startedAt: now - 60000, activeAt: now });
+const osess = (id, wing, name, state, extra = {}) => ({ id, pid: 0, wing, name, project: name, cwd: `/home/dev/projects/${name}`, kind: 'interactive', status: state === 'idle' ? 'idle' : 'busy', tmux: `${name}:0.0`, pane: extra.pane || '', startedAt: now - 3600e3, activeAt: now - 2000, tool: null, subagents: [], state, ...extra });
+const OFFICE = {
+  at: now,
+  wings: [{ id: 'work', dir: '/home/dev/.claude-work' }, { id: 'personal', dir: '/home/dev/.claude' }],
+  sessions: [
+    osess('s1', 'work', 'acme-shop', 'waiting', { pane: '%1', wait: { kind: 'permission', since: now - 40000 } }),
+    osess('s2', 'work', 'payments-api', 'agents', { tool: 'Agent', subagents: [osub('a1', 'Explore', 'Grep'), osub('a2', 'general-purpose', 'Bash'), osub('a3', 'Plan', null)] }),
+    osess('s3', 'work', 'design-system', 'working', { tool: 'Edit' }),
+    osess('s4', 'personal', 'blog-engine', 'working', { pane: '%2', tool: 'Bash' }),
+    osess('s5', 'personal', 'mobile-app', 'agents', { pane: '%5', tool: 'Agent', subagents: [osub('b1', 'general-purpose', 'Write'), osub('b2', 'Explore', 'Read')] }),
+    osess('s6', 'personal', 'data-pipeline', 'waiting', { pane: '%3', wait: { kind: 'question', since: now - 15000 } }),
+    osess('s7', 'personal', 'dotfiles', 'idle'),
+  ],
+  messages: [
+    { from: 's3', to: 's2', fromName: 'design-system', toName: 'payments-api', ts: now - 90000, delivered: true },
+    { from: 's2', to: 's3', fromName: 'payments-api', toName: 'design-system', ts: now - 30000, delivered: true, reply: true },
+  ],
+};
+
 // ---------------- mocked server ----------------
 async function setup(page, { sessions = SESSIONS, term } = {}) {
   await page.route(`${ORIGIN}/**`, async (route) => {
@@ -175,6 +196,7 @@ async function setup(page, { sessions = SESSIONS, term } = {}) {
     if (p === '/api/sessions') return json(sessions);
     const hist = p.match(/^\/api\/panes\/([^/]+)\/history$/);
     if (hist) return json(HISTORIES[decodeURIComponent(hist[1])] || { messages: HISTORY, pending: null });
+    if (p === '/api/office/watch') return route.fulfill({ status: 200, contentType: 'text/event-stream', body: `retry: 600000\n\ndata: ${JSON.stringify(OFFICE)}\n\n` });
     if (/\/watch$/.test(p)) return route.fulfill({ status: 204, body: '' }); // SSE: no live updates in the demo
     if (p === '/api/config') return json(CONFIG);
     if (p === '/api/push/prefs') return json({ subscribed: true, stop: false });
@@ -264,6 +286,17 @@ await shot('desktop-list', { phone: false });
 await shot('desktop-terminal', { phone: false, act: (p) => openTerm(p) });
 await shot('desktop-split', { phone: false, act: async (p) => { for (const pane of ['%2', '%5', '%3', '%1']) await openTerm(p, pane); await p.click('#btn-split'); await p.waitForFunction(() => document.querySelectorAll('#tiles .xterm').length >= 4); await p.waitForTimeout(1200); } });
 await shot('desktop-history', { phone: false, act: (p) => openChat(p, { expand: true }) });
+// Office: the live map of every session (fitted to the window on desktop), its list view and the phone layout.
+const openOffice = async (page, mode) => {
+  await page.locator('#btn-office:visible, #btn-office-m:visible').first().click();
+  await page.waitForSelector('#office-svg .room[data-id="s1"]');
+  if (mode === 'list') { await page.click('#office-mode [data-mode="list"]'); await page.waitForSelector('#office-list:not(.hidden) section'); }
+  await page.waitForTimeout(1500);
+};
+await shot('desktop-office', { phone: false, act: (p) => openOffice(p) });
+await shot('desktop-office-light', { phone: false, act: async (p) => { await p.evaluate(() => { localStorage.setItem('officeTheme', 'light'); applyTheme(); }); await openOffice(p); } });
+await shot('phone-office', { act: (p) => openOffice(p) });
+await shot('phone-office-list', { act: (p) => openOffice(p, 'list') });
 
 // Hero: list, terminal and chat (with the permission card) on a dark background.
 const b64 = (n) => fs.readFileSync(path.join(OUT, `${n}.png`)).toString('base64');
