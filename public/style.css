@@ -564,8 +564,8 @@ button.srow { cursor: pointer; }
 .prose .doc-link { color: var(--accent); text-decoration: underline dotted; text-underline-offset: 2px; }
 
 /* Comandos guardados */
-#snippets, #help { display: none; flex-direction: column; }
-#snippets[open], #help[open] { display: flex; }
+#snippets, #help, #skills { display: none; flex-direction: column; }
+#snippets[open], #help[open], #skills[open] { display: flex; }
 #snippet-list { list-style: none; margin: 0; padding: 0 8px; overflow-y: auto; flex: 1 1 auto; max-height: 50dvh; }
 #snippet-list li[data-id] { display: flex; align-items: center; gap: 4px; border-bottom: 1px solid var(--line); }
 #snippet-list .snip-insert { flex: 1; min-width: 0; display: grid; gap: 3px; justify-content: start; justify-items: start; text-align: left; background: none; border: 0; padding: 10px; cursor: pointer; font: 600 13.5px var(--font); }
@@ -574,12 +574,19 @@ button.srow { cursor: pointer; }
 #snippet-list .snip-insert b:only-child, #snippet-list .snip-insert code:only-child { color: var(--text); }
 #snippet-list .snip-acts { display: flex; flex: 0 0 auto; }
 #snippet-list .snip-acts .i { width: 16px; height: 16px; }
+#skill-list { list-style: none; margin: 0; padding: 0 8px 8px; overflow-y: auto; flex: 1 1 auto; max-height: 70dvh; }
+#skill-list li { border-bottom: 1px solid var(--line); }
+#skill-list li.more { padding: 12px 10px; color: var(--muted); border: 0; }
+#skill-list button { width: 100%; display: grid; gap: 3px; text-align: left; background: none; border: 0; padding: 10px; cursor: pointer; color: var(--text); font: 600 13.5px var(--mono); }
+#skill-list button:hover { background: var(--surface2); }
+#skill-list button small { font: 400 10.5px var(--font); color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+#skill-list button span { font: 400 12.5px var(--font); color: var(--muted); display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 #snippet-list .snip-send .i { color: var(--accent); }
 #snippet-list .snip-del .i { color: var(--danger); }
 #snippet-list .more { padding: 14px 10px; font: 12px var(--mono); color: var(--muted); }
-#snippet-search-wrap { position: relative; padding: 8px 12px 4px; }
-#snippet-search-wrap .i { position: absolute; left: 24px; top: calc(50% + 2px); transform: translateY(-50%); width: 16px; height: 16px; color: var(--muted); pointer-events: none; }
-#snippet-search { width: 100%; font: 15px var(--font); min-height: 40px; padding: 8px 12px 8px 36px; border-radius: 6px; border: 1px solid var(--line); background: var(--bg); color: var(--text); }
+#snippet-search-wrap, #skill-search-wrap { position: relative; padding: 8px 12px 4px; }
+#snippet-search-wrap .i, #skill-search-wrap .i { position: absolute; left: 24px; top: calc(50% + 2px); transform: translateY(-50%); width: 16px; height: 16px; color: var(--muted); pointer-events: none; }
+#snippet-search, #skill-search { width: 100%; font: 15px var(--font); min-height: 40px; padding: 8px 12px 8px 36px; border-radius: 6px; border: 1px solid var(--line); background: var(--bg); color: var(--text); }
 #snippet-form { display: grid; gap: 8px; padding: 12px; border-top: 1px solid var(--line); }
 #snippet-form input, #snippet-form textarea { font: 15px var(--font); padding: 9px 12px; border-radius: 6px; border: 1px solid var(--line); background: var(--bg); color: var(--text); width: 100%; resize: vertical; }
 #snippet-form textarea { font: 14px var(--mono); min-height: 64px; }

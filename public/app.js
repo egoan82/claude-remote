@@ -1176,6 +1176,8 @@ $('#prompt').addEventListener('submit', (e) => {
   const text = ta.value;
   const imgs = attached.get(currentPane) || [];
   if (!text.trim() && !imgs.length) { sendInput('\r'); return; }
+  // /skills abre en la terminal un menú que el chat no muestra: aquí se lista con una hoja propia.
+  if (text.trim() === '/skills' && !imgs.length) { ta.value = ''; ta.style.height = ''; drafts.delete(currentPane); openSkills(); return; }
   if (focused?.ws?.readyState !== 1) { flash('Sin conexión: no se envió'); return; }
   sendText(text, imgs);
   ta.value = ''; ta.style.height = '';
@@ -1306,6 +1308,38 @@ function editSnippet(x) {
 function sendText(text, images) {
   focused?.sendPrompt(text.includes('\n') ? `\x1b[200~${text}\x1b[201~` : text, images);
 }
+
+// Skills de la sesión: tocar una escribe /nombre en el cuadro de texto.
+let skillItems = [];
+function renderSkills() {
+  const terms = fold($('#skill-search').value.trim()).split(/\s+/).filter(Boolean);
+  const shown = skillItems.filter((x) => { const hay = fold(`${x.name} ${x.description} ${x.source}`); return terms.every((t) => hay.includes(t)); });
+  $('#skill-list').innerHTML = !skillItems.length ? '<li class="more">Esta sesión no tiene skills.</li>'
+    : !shown.length ? '<li class="more">Ninguna coincide.</li>'
+    : shown.map((x) => `<li><button type="button" data-name="${esc(x.name)}"><small>${esc(x.source)}</small>/${esc(x.name)}${x.description ? `<span>${esc(x.description)}</span>` : ''}</button></li>`).join('');
+}
+async function openSkills() {
+  const pane = currentPane;
+  if (!pane) return;
+  $('#skill-search').value = '';
+  $('#skill-list').innerHTML = '<li class="more">Cargando…</li>';
+  $('#skills').showModal();
+  try { skillItems = await api(`/api/panes/${encodeURIComponent(pane)}/skills`); } catch (err) { skillItems = []; $('#skill-list').innerHTML = `<li class="more">${esc(err.message)}</li>`; return; }
+  $('#skill-list').previousElementSibling.querySelector('input').placeholder = `Buscar entre ${skillItems.length} skills…`;
+  renderSkills();
+}
+$('#btn-close-skills').addEventListener('click', () => $('#skills').close());
+$('#skill-search').addEventListener('input', renderSkills);
+$('#skill-list').addEventListener('click', (e) => {
+  const b = e.target.closest('button[data-name]');
+  if (!b) return;
+  $('#skills').close();
+  const ta = $('#prompt-text');
+  ta.value = `/${b.dataset.name} ${ta.value.replace(/^\/\S*\s*/, '')}`;
+  ta.dispatchEvent(new Event('input'));
+  ta.focus();
+  ta.setSelectionRange(ta.value.length, ta.value.length);
+});
 
 $('#btn-snippets').addEventListener('click', async () => {
   // Lo que ya está escrito queda listo para guardarlo.

@@ -13,6 +13,7 @@ import * as push from './lib/push.js';
 import * as transcript from './lib/transcript.js';
 import * as snippets from './lib/snippets.js';
 import * as favorites from './lib/favorites.js';
+import * as skills from './lib/skills.js';
 
 const ROOT = path.dirname(new URL(import.meta.url).pathname);
 // Versión que muestra la app: la de package.json y, si es un clon de git, el commit corriendo.
@@ -399,6 +400,15 @@ async function route(req, res) {
     const tp = transcript.transcriptPath(pid);
     const memDir = tp && path.join(path.dirname(tp), 'memory');
     return serveDoc(res, transcript.messages(pid), url.searchParams.get('path'), cwd, memDir, url.searchParams.get('pick'));
+  }
+
+  // Skills de la sesión (el /skills de la terminal es un menú que el chat no ve).
+  const sk = p.match(/^\/api\/panes\/(%25\d+|%\d+)\/skills$/);
+  if (sk && req.method === 'GET') {
+    const pane = decodeURIComponent(sk[1]);
+    const pid = await tmux.claudePid(pane).catch(() => 0);
+    const { cwd } = await tmux.paneInfo(pane).catch(() => ({}));
+    return send(res, 200, skills.list(transcript.configDir(pid), cwd));
   }
 
   if (p === '/api/upload' && req.method === 'POST') return send(res, 201, { path: await saveImage(req) });

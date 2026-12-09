@@ -207,6 +207,16 @@
     </form>
   </dialog>
 
+  <!-- Skills de la sesión (/skills en el chat) -->
+  <dialog id="skills">
+    <header class="bar">
+      <h1>Skills</h1>
+      <button class="ghost icon" id="btn-close-skills" aria-label="Cerrar"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button>
+    </header>
+    <div id="skill-search-wrap"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg><input id="skill-search" type="search" placeholder="Buscar skill…" autocomplete="off" enterkeyhint="search" aria-label="Buscar skill"></div>
+    <ul id="skill-list"></ul>
+  </dialog>
+
   <!-- Nueva sesión: pantalla completa en el celular, diálogo en escritorio -->
   <dialog id="new">
     <form id="new-form" method="dialog">
