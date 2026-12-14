@@ -239,6 +239,8 @@ kbd { font: 600 12px var(--mono); background: var(--surface2); border: 1px solid
 .prose li { margin: 3px 0; }
 .prose li::marker { color: var(--muted); }
 .prose strong { font-weight: 700; }
+.prose blockquote { margin: 0 0 10px; padding: 2px 0 2px 12px; border-left: 3px solid var(--line); color: var(--muted); }
+.prose blockquote > :last-child { margin-bottom: 0; }
 .prose hr { border: 0; border-top: 1px solid var(--line); margin: 16px 0; }
 .prose details { margin: 0 0 10px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 6px; }
 .prose summary { cursor: pointer; font-weight: 600; }

@@ -1566,9 +1566,9 @@ const codeBlock = (code, lang) => `<div class="codewrap"><pre class="code"><code
 // Bloque ```mensaje: texto para pegar en WhatsApp, correo, etc. Se muestra y se copia tal cual (con sus *negritas*),
 // con botón de compartir donde el navegador lo ofrece (celular, HTTPS).
 // Vista previa con el formato de WhatsApp (*negrita*, _cursiva_, ~tachado~); lo que se copia sigue siendo el texto crudo.
-const waHtml = (t) => esc(t).replace(/(^|[\s(])\*(\S(?:[^*\n]*\S)?)\*(?=$|[\s).,:;!?])/gm, '$1<b>$2</b>')
+const waHtml = (t) => esc(t).replace(/`([^`\n]+)`/g, '<code>$1</code>').replace(/(^|[\s(])\*(\S(?:[^*\n]*\S)?)\*(?=$|[\s).,:;!?])/gm, '$1<b>$2</b>')
   .replace(/(^|[\s(])_(\S(?:[^_\n]*\S)?)_(?=$|[\s).,:;!?])/gm, '$1<i>$2</i>').replace(/(^|[\s(])~(\S(?:[^~\n]*\S)?)~(?=$|[\s).,:;!?])/gm, '$1<s>$2</s>');
-const MSG_LANG = /^(mensaje|message|whatsapp)$/i;
+const MSG_LANG = /^(mensaje|message|whatsapp|slack)$/i;
 const msgBlock = (text) => `<div class="msgcard"><div class="msgcard-h"><span>Mensaje</span>${copyBtn.replace('<button', `<button data-copy="${esc(text)}"`)}${
   navigator.share ? `<button type="button" class="copy-btn share-btn" title="Compartir" aria-label="Compartir">${icon('share')}</button>` : ''}</div><div class="msgcard-b">${waHtml(text)}</div></div>`;
 
@@ -1607,20 +1607,30 @@ function tableHtml(rows) {
   return `<div class="tblwrap"><table><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div>`;
 }
 
+// Cita (> …): si es un borrador para Slack o WhatsApp (viñetas •, títulos en *negrita* o anunciado así en la línea
+// anterior) va como tarjeta de mensaje, con su formato y copiar. Si no, es una cita normal.
+const MSG_INTRO = /borrador|mensaje|slack|whatsapp/i;
+const quoteHtml = (body, intro) => (/^\s*•|^\s*\*[^*\n]+\*[^*\n]{0,4}$/m.test(body) || MSG_INTRO.test(intro)
+  ? msgBlock(body.trim()) : `<blockquote>${md(body)}</blockquote>`);
+
 function md(text) {
   const out = [];
   splitFences(text).forEach(({ text: chunk, code, lang }) => {
     if (code !== undefined) { out.push(MSG_LANG.test(lang) ? msgBlock(code.trim()) : codeBlock(code, lang)); return; }
     chunk = chunk.replace(/<!--[\s\S]*?-->/g, '');   // comentarios HTML: no se muestran
-    let para = [], list = null, table = [];
+    let para = [], list = null, table = [], quote = [], prev = '';   // prev: última línea con texto antes de la cita
     const flush = () => {
       if (para.length) out.push(`<p>${para.map(inline).join('<br>')}</p>`);
       if (list) out.push(`<${list.tag}${list.start > 1 ? ` start="${list.start}"` : ''}>${list.items.map((x) => `<li>${inline(x)}</li>`).join('')}</${list.tag}>`);
       if (table.length) out.push(tableHtml(table));
-      para = []; list = null; table = [];
+      if (quote.length) { out.push(quoteHtml(quote.join('\n'), prev)); prev = ''; }
+      para = []; list = null; table = []; quote = [];
     };
     for (const line of chunk.split('\n')) {
       let m;
+      if ((m = line.match(/^\s*>\s?(.*)$/))) { if (!quote.length) flush(); quote.push(m[1]); continue; }
+      if (quote.length) flush();
+      if (line.trim()) prev = line;
       if (/^\s*\|/.test(line)) { if (!table.length) flush(); table.push(line.trim()); continue; }
       if (table.length) flush();
       if (!line.trim()) { flush(); continue; }
@@ -1629,7 +1639,7 @@ function md(text) {
       if ((m = line.trim().match(/^<summary>(.*?)<\/summary>$/i))) { flush(); out.push(`<summary>${inline(m[1])}</summary>`); continue; }
       if (/^\s*(?:<hr\s*\/?>|(?:-\s*){3,}|(?:\*\s*){3,}|(?:_\s*){3,})$/i.test(line) && !list) { flush(); out.push('<hr>'); continue; }
       if ((m = line.match(/^(#{1,6})\s+(.*)/))) { flush(); out.push(`<h4 data-l="${m[1].length}">${inline(m[2])}</h4>`); continue; }
-      if ((m = line.match(/^\s*(?:([-*+])|(\d+)[.)])\s+(.*)/))) {
+      if ((m = line.match(/^\s*(?:([-*+•])|(\d+)[.)])\s+(.*)/))) {
         const tag = m[1] ? 'ul' : 'ol';
         if (para.length || list?.tag !== tag) flush();
         list = list || { tag, items: [], start: Number(m[2]) || 1 };   // un bloque de código corta la lista: se sigue la numeración
