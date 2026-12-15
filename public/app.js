@@ -1609,9 +1609,9 @@ function tableHtml(rows) {
   return `<div class="tblwrap"><table><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div>`;
 }
 
-// Cita (> …): si es un borrador para Slack o WhatsApp (viñetas •, títulos en *negrita* o anunciado así en la línea
+// Cita (> …): si es un borrador o comentario para Slack o WhatsApp (viñetas •, títulos en *negrita* o anunciado así en la línea
 // anterior) va como tarjeta de mensaje, con su formato y copiar. Si no, es una cita normal.
-const MSG_INTRO = /borrador|mensaje|slack|whatsapp/i;
+const MSG_INTRO = /borrador|mensaje|comentario|slack|whatsapp/i;
 const HR = /^\s*(?:<hr\s*\/?>|(?:-\s*){3,}|(?:\*\s*){3,}|(?:_\s*){3,})$/i;
 const quoteHtml = (body, intro) => (/^\s*•|^\s*\*[^*\n]+\*[^*\n]{0,4}$/m.test(body) || MSG_INTRO.test(intro)
   ? msgBlock(body.trim()) : `<blockquote>${md(body)}</blockquote>`);
