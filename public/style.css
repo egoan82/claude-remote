@@ -267,6 +267,7 @@ kbd { font: 600 12px var(--mono); background: var(--surface2); border: 1px solid
 .msgcard-h { display: flex; align-items: center; gap: 6px; padding: 5px 6px 5px 12px; border-bottom: 1px solid var(--line); background: color-mix(in oklch, var(--accent) 8%, transparent); }
 .msgcard-h > span { flex: 1; font: 600 11px var(--mono); letter-spacing: .04em; text-transform: uppercase; color: var(--accent); }
 .msgcard-b { padding: 10px 14px; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 15px; line-height: 1.5; }
+.msgcard-b pre { margin: 4px 0; padding: 6px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); font: 13px/1.45 var(--mono); white-space: pre-wrap; }
 .codewrap .copy-btn { position: absolute; top: 6px; right: 6px; }
 /* Resaltado de código: clases de highlight.js con los colores del tema. */
 .hljs-comment, .hljs-quote, .hljs-meta { color: var(--muted); }

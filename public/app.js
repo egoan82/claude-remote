@@ -1566,8 +1566,10 @@ const codeBlock = (code, lang) => `<div class="codewrap"><pre class="code"><code
 // Bloque ```mensaje: texto para pegar en WhatsApp, correo, etc. Se muestra y se copia tal cual (con sus *negritas*),
 // con botón de compartir donde el navegador lo ofrece (celular, HTTPS).
 // Vista previa con el formato de WhatsApp (*negrita*, _cursiva_, ~tachado~); lo que se copia sigue siendo el texto crudo.
-const waHtml = (t) => esc(t).replace(/`([^`\n]+)`/g, '<code>$1</code>').replace(/(^|[\s(])\*(\S(?:[^*\n]*\S)?)\*(?=$|[\s).,:;!?])/gm, '$1<b>$2</b>')
+const waInline = (t) => esc(t).replace(/`([^`\n]+)`/g, '<code>$1</code>').replace(/(^|[\s(])\*(\S(?:[^*\n]*\S)?)\*(?=$|[\s).,:;!?])/gm, '$1<b>$2</b>')
   .replace(/(^|[\s(])_(\S(?:[^_\n]*\S)?)_(?=$|[\s).,:;!?])/gm, '$1<i>$2</i>').replace(/(^|[\s(])~(\S(?:[^~\n]*\S)?)~(?=$|[\s).,:;!?])/gm, '$1<s>$2</s>');
+// Los bloques ``` del mensaje (Slack los pinta como código) van en un recuadro, sin formato adentro.
+const waHtml = (t) => t.split(/^[ \t]*```[^\n`]*\n([\s\S]*?)\n?[ \t]*```[ \t]*$\n?/m).map((part, i) => (i % 2 ? `<pre>${esc(part)}</pre>` : waInline(part))).join('');
 const MSG_LANG = /^(mensaje|message|whatsapp|slack)$/i;
 const msgBlock = (text) => `<div class="msgcard"><div class="msgcard-h"><span>Mensaje</span>${copyBtn.replace('<button', `<button data-copy="${esc(text)}"`)}${
   navigator.share ? `<button type="button" class="copy-btn share-btn" title="Compartir" aria-label="Compartir">${icon('share')}</button>` : ''}</div><div class="msgcard-b">${waHtml(text)}</div></div>`;
@@ -1614,8 +1616,35 @@ const HR = /^\s*(?:<hr\s*\/?>|(?:-\s*){3,}|(?:\*\s*){3,}|(?:_\s*){3,})$/i;
 const quoteHtml = (body, intro) => (/^\s*•|^\s*\*[^*\n]+\*[^*\n]{0,4}$/m.test(body) || MSG_INTRO.test(intro)
   ? msgBlock(body.trim()) : `<blockquote>${md(body)}</blockquote>`);
 
+// Borrador enmarcado entre dos --- y anunciado en la línea anterior ("Este es el borrador:"). Se busca antes de
+// separar los bloques ```, porque el borrador puede traerlos adentro; un --- dentro de un bloque ``` no cuenta.
+function splitFrames(text) {
+  const lines = text.split('\n'), parts = [];
+  let from = 0, prev = '', fence = false;
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    if (/^\s*(`{3,}|~{3,})/.test(line)) fence = !fence;
+    if (fence || !HR.test(line) || !MSG_INTRO.test(prev) || !/:\s*$/.test(prev)) { if (line.trim() && !fence) prev = line; continue; }
+    let j = i + 1, inner = false;
+    for (; j < lines.length; j++) {
+      if (/^\s*(`{3,}|~{3,})/.test(lines[j])) inner = !inner;
+      else if (!inner && HR.test(lines[j])) break;
+    }
+    if (j >= lines.length) break;   // sin --- de cierre: no es un borrador enmarcado
+    parts.push({ text: lines.slice(from, i).join('\n') }, { msg: lines.slice(i + 1, j).join('\n').trim() });
+    from = j + 1; i = j; prev = '';
+  }
+  parts.push({ text: lines.slice(from).join('\n') });
+  return parts;
+}
+
 function md(text) {
   const out = [];
+  splitFrames(text).forEach(({ text: framed, msg }) => (msg !== undefined ? out.push(msgBlock(msg)) : mdBlocks(framed, out)));
+  return out.join('');
+}
+
+function mdBlocks(text, out) {
   splitFences(text).forEach(({ text: chunk, code, lang }) => {
     if (code !== undefined) { out.push(MSG_LANG.test(lang) ? msgBlock(code.trim()) : codeBlock(code, lang)); return; }
     chunk = chunk.replace(/<!--[\s\S]*?-->/g, '');   // comentarios HTML: no se muestran
@@ -1627,11 +1656,8 @@ function md(text) {
       if (quote.length) { out.push(quoteHtml(quote.join('\n'), prev)); prev = ''; }
       para = []; list = null; table = []; quote = [];
     };
-    let frame = null;   // borrador enmarcado entre dos --- y anunciado en la línea anterior ("Este es el borrador:")
     for (const line of chunk.split('\n')) {
       let m;
-      if (frame) { if (HR.test(line)) { out.push(msgBlock(frame.join('\n').trim())); frame = null; prev = ''; } else frame.push(line); continue; }
-      if (HR.test(line) && !list && !quote.length && MSG_INTRO.test(prev) && /:\s*$/.test(prev)) { flush(); frame = []; continue; }
       if ((m = line.match(/^\s*>\s?(.*)$/))) { if (!quote.length) flush(); quote.push(m[1]); continue; }
       if (quote.length) flush();
       if (line.trim()) prev = line;
@@ -1655,9 +1681,7 @@ function md(text) {
       para.push(line);
     }
     flush();
-    if (frame) out.push('<hr>', md(frame.join('\n')));   // sin --- de cierre: no era un borrador enmarcado
   });
-  return out.join('');
 }
 
 const toolIcon = (name) => (/^(Bash|BashOutput|KillShell|KillBash)$/.test(name) ? 'term'
