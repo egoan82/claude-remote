@@ -1610,6 +1610,7 @@ function tableHtml(rows) {
 // Cita (> …): si es un borrador para Slack o WhatsApp (viñetas •, títulos en *negrita* o anunciado así en la línea
 // anterior) va como tarjeta de mensaje, con su formato y copiar. Si no, es una cita normal.
 const MSG_INTRO = /borrador|mensaje|slack|whatsapp/i;
+const HR = /^\s*(?:<hr\s*\/?>|(?:-\s*){3,}|(?:\*\s*){3,}|(?:_\s*){3,})$/i;
 const quoteHtml = (body, intro) => (/^\s*•|^\s*\*[^*\n]+\*[^*\n]{0,4}$/m.test(body) || MSG_INTRO.test(intro)
   ? msgBlock(body.trim()) : `<blockquote>${md(body)}</blockquote>`);
 
@@ -1626,8 +1627,11 @@ function md(text) {
       if (quote.length) { out.push(quoteHtml(quote.join('\n'), prev)); prev = ''; }
       para = []; list = null; table = []; quote = [];
     };
+    let frame = null;   // borrador enmarcado entre dos --- y anunciado en la línea anterior ("Este es el borrador:")
     for (const line of chunk.split('\n')) {
       let m;
+      if (frame) { if (HR.test(line)) { out.push(msgBlock(frame.join('\n').trim())); frame = null; prev = ''; } else frame.push(line); continue; }
+      if (HR.test(line) && !list && !quote.length && MSG_INTRO.test(prev) && /:\s*$/.test(prev)) { flush(); frame = []; continue; }
       if ((m = line.match(/^\s*>\s?(.*)$/))) { if (!quote.length) flush(); quote.push(m[1]); continue; }
       if (quote.length) flush();
       if (line.trim()) prev = line;
@@ -1637,7 +1641,7 @@ function md(text) {
       // Bloques HTML que se usan en markdown: <details>/<summary> plegables y líneas horizontales.
       if ((m = line.trim().match(/^<(\/?)details(?:\s+open)?\s*>$/i))) { flush(); out.push(m[1] ? '</details>' : `<details${/open/i.test(line) ? ' open' : ''}>`); continue; }
       if ((m = line.trim().match(/^<summary>(.*?)<\/summary>$/i))) { flush(); out.push(`<summary>${inline(m[1])}</summary>`); continue; }
-      if (/^\s*(?:<hr\s*\/?>|(?:-\s*){3,}|(?:\*\s*){3,}|(?:_\s*){3,})$/i.test(line) && !list) { flush(); out.push('<hr>'); continue; }
+      if (HR.test(line) && !list) { flush(); out.push('<hr>'); continue; }
       if ((m = line.match(/^(#{1,6})\s+(.*)/))) { flush(); out.push(`<h4 data-l="${m[1].length}">${inline(m[2])}</h4>`); continue; }
       if ((m = line.match(/^\s*(?:([-*+•])|(\d+)[.)])\s+(.*)/))) {
         const tag = m[1] ? 'ul' : 'ol';
@@ -1651,6 +1655,7 @@ function md(text) {
       para.push(line);
     }
     flush();
+    if (frame) out.push('<hr>', md(frame.join('\n')));   // sin --- de cierre: no era un borrador enmarcado
   });
   return out.join('');
 }
