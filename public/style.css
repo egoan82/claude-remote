@@ -356,6 +356,7 @@ kbd { font: 600 12px var(--mono); background: var(--surface2); border: 1px solid
 .perm-review { margin: 0; display: grid; gap: 4px; font-size: 13.5px; }
 .perm-review dt { color: var(--muted); }
 .perm-review dd { margin: 0 0 6px; color: var(--free); font-weight: 600; }
+#history-chat a.perm-link, .replies a.login-link { display: flex; align-items: center; justify-content: center; min-height: 44px; padding: 6px 12px; border-radius: 4px; background: var(--wait); color: var(--wait-ink); font: 600 13px var(--mono); text-decoration: none; }
 .perm-screen { margin: 0; padding: 8px 10px; border-radius: 4px; background: var(--surface2); font: 12px/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
 
 /* Teclado accesorio (celular): 6 columnas. */
