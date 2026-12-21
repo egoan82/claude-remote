@@ -137,8 +137,11 @@ const rowActs = (s) => ({ laptop: !s.attached && s.state !== 'ended', close: !s.
 // y, si espera respuesta, las opciones que Claude muestra para responder sin abrirla.
 // Respuestas de la fila: las opciones reales, cortas en línea y largas una por renglón. Las de varias respuestas, o un menú
 // que no se pudo leer, y escribir otra respuesta, se responden abriendo la sesión (sin data-choice el clic abre la fila).
+// Enlace del /login (solo https: la URL sale de la pantalla del panel).
+const loginLink = (p, cls) => (/^https:\/\//.test(p.url || '') ? `<a class="${cls}" href="${esc(p.url)}" target="_blank" rel="noopener noreferrer">Abrir la página de login</a>` : '');
 function repliesHtml(s) {
   const p = s.prompt, opts = p?.options || [];
+  if (p?.kind === 'login') return `<div class="replies one">${loginLink(p, 'login-link')}</div>`;
   if (!opts.length || p.multi) return '<div class="replies one"><button type="button">Abrir para responder</button></div>';
   const texts = opts.map((o) => optLabel(p, o, true));
   const inline = p.kind === 'permission' || p.kind === 'review';
@@ -1203,7 +1206,8 @@ $('#prompt').addEventListener('submit', (e) => {
   attached.delete(currentPane); renderAttached();
   // La respuesta escrita a una pregunta no llega a la transcripción como mensaje tuyo: no se deja atenuada.
   const cur = sessionOf(currentPane);
-  if (cur?.state === 'waiting' && cur.prompt?.kind === 'ask') { setTimeout(refresh, 400); setTimeout(refresh, 1200); } else if (sessionView === 'chat') sentToChat(text, imgs);
+  // El código del login tampoco llega, y no conviene dejarlo a la vista.
+  if (cur?.state === 'waiting' && (cur.prompt?.kind === 'ask' || cur.prompt?.kind === 'login')) { setTimeout(refresh, 400); setTimeout(refresh, 1200); } else if (sessionView === 'chat') sentToChat(text, imgs);
 });
 $('#prompt-text').addEventListener('input', (e) => { const t = e.target; t.style.height = ''; t.style.height = `${t.scrollHeight}px`; });
 const PHYSICAL_KB = matchMedia('(hover: hover) and (pointer: fine)');
@@ -1854,6 +1858,10 @@ function renderPerm() {
     body = t?.diff?.length ? `<div class="diff">${t.diff.map((l) => `<div class="${l.t === '-' ? 'del' : 'add'}">${l.t} ${esc(l.s)}</div>`).join('')}</div>`
       : t?.cmd ? `<div class="diff"><div class="cmd">$ ${hlHtml(t.cmd, 'bash')}</div></div>` : '';
     body += `<div class="perm-q">${esc(/proceed\?$/i.test(p.question) ? '¿Continuar?' : p.question)}</div>`;
+  } else if (p?.kind === 'login') {
+    who = 'login';
+    ttl = 'Iniciar sesión en Claude';
+    body = `${loginLink(p, 'perm-link')}<div class="perm-q">Entra con tu cuenta, copia el código que te da la página y envíalo aquí abajo como mensaje.</div>`;
   } else if (p?.kind === 'review') {
     ttl = esc(p.question);
     body = `<dl class="perm-review">${p.answers.map((a) => `<dt>${esc(a.q)}</dt><dd>→ ${esc(a.a || 'sin responder')}</dd>`).join('')}</dl>`;
