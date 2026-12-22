@@ -1615,12 +1615,14 @@ function tableHtml(rows) {
 
 // Cita (> …): si es un borrador o comentario para Slack o WhatsApp (viñetas •, títulos en *negrita* o anunciado así en la línea
 // anterior) va como tarjeta de mensaje, con su formato y copiar. Si no, es una cita normal.
-const MSG_INTRO = /borrador|mensaje|comentario|slack|whatsapp/i;
+const MSG_INTRO = /borrador|mensaje|comentario|slack|whatsapp|texto para|(?:^|[\s*(`])#[a-z][\w-]+/i;   // o un #canal
+const MSG_BODY = /^\s*•|^\s*\*[^*\n]+\*[^*\n]{0,4}$/m;
 const HR = /^\s*(?:<hr\s*\/?>|(?:-\s*){3,}|(?:\*\s*){3,}|(?:_\s*){3,})$/i;
-const quoteHtml = (body, intro) => (/^\s*•|^\s*\*[^*\n]+\*[^*\n]{0,4}$/m.test(body) || MSG_INTRO.test(intro)
+const quoteHtml = (body, intro) => (MSG_BODY.test(body) || MSG_INTRO.test(intro)
   ? msgBlock(body.trim()) : `<blockquote>${md(body)}</blockquote>`);
 
-// Borrador enmarcado entre dos --- y anunciado en la línea anterior ("Este es el borrador:"). Se busca antes de
+// Borrador enmarcado entre dos --- tras una línea que termina en ":" y que lo anuncia ("Este es el borrador:"), o cuyo
+// contenido trae formato de Slack. Se busca antes de
 // separar los bloques ```, porque el borrador puede traerlos adentro; un --- dentro de un bloque ``` no cuenta.
 function splitFrames(text) {
   const lines = text.split('\n'), parts = [];
@@ -1628,14 +1630,16 @@ function splitFrames(text) {
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
     if (/^\s*(`{3,}|~{3,})/.test(line)) fence = !fence;
-    if (fence || !HR.test(line) || !MSG_INTRO.test(prev) || !/:\s*$/.test(prev)) { if (line.trim() && !fence) prev = line; continue; }
+    if (fence || !HR.test(line) || !/:\s*$/.test(prev)) { if (line.trim() && !fence) prev = line; continue; }
     let j = i + 1, inner = false;
     for (; j < lines.length; j++) {
       if (/^\s*(`{3,}|~{3,})/.test(lines[j])) inner = !inner;
       else if (!inner && HR.test(lines[j])) break;
     }
     if (j >= lines.length) break;   // sin --- de cierre: no es un borrador enmarcado
-    parts.push({ text: lines.slice(from, i).join('\n') }, { msg: lines.slice(i + 1, j).join('\n').trim() });
+    const body = lines.slice(i + 1, j).join('\n').trim();
+    if (!MSG_INTRO.test(prev) && !MSG_BODY.test(body)) { prev = line; continue; }
+    parts.push({ text: lines.slice(from, i).join('\n') }, { msg: body });
     from = j + 1; i = j; prev = '';
   }
   parts.push({ text: lines.slice(from).join('\n') });
