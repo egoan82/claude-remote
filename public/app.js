@@ -1617,13 +1617,15 @@ function tableHtml(rows) {
 // anterior) va como tarjeta de mensaje, con su formato y copiar. Si no, es una cita normal.
 const MSG_INTRO = /borrador|mensaje|comentario|slack|whatsapp|texto para|(?:^|[\s*(`])#[a-z][\w-]+/i;   // o un #canal
 const MSG_BODY = /^\s*•|^\s*\*[^*\n]+\*[^*\n]{0,4}$/m;
+const DOC_BODY = /^\s*(?:#{1,6}\s|\|)|\*\*[^*\n]+\*\*/m;
 const HR = /^\s*(?:<hr\s*\/?>|(?:-\s*){3,}|(?:\*\s*){3,}|(?:_\s*){3,})$/i;
 const quoteHtml = (body, intro) => (MSG_BODY.test(body) || MSG_INTRO.test(intro)
   ? msgBlock(body.trim()) : `<blockquote>${md(body)}</blockquote>`);
 
-// Borrador enmarcado entre dos --- tras una línea que termina en ":" y que lo anuncia ("Este es el borrador:"), o cuyo
-// contenido trae formato de Slack. Se busca antes de
-// separar los bloques ```, porque el borrador puede traerlos adentro; un --- dentro de un bloque ``` no cuenta.
+// Borrador enmarcado entre dos --- tras una línea que termina en ":" ("Le respondería esto en ese hilo:"). Las frases que lo
+// anuncian varían mucho, así que basta esa forma; solo se descarta si parece un documento (títulos #, tablas o **negrita**)
+// y nada indica que sea un mensaje. Se busca antes de separar los bloques ```, porque el borrador puede traerlos adentro;
+// un --- dentro de un bloque ``` no cuenta.
 function splitFrames(text) {
   const lines = text.split('\n'), parts = [];
   let from = 0, prev = '', fence = false;
@@ -1638,7 +1640,7 @@ function splitFrames(text) {
     }
     if (j >= lines.length) break;   // sin --- de cierre: no es un borrador enmarcado
     const body = lines.slice(i + 1, j).join('\n').trim();
-    if (!MSG_INTRO.test(prev) && !MSG_BODY.test(body)) { prev = line; continue; }
+    if (!body || (DOC_BODY.test(body) && !MSG_INTRO.test(prev) && !MSG_BODY.test(body))) { prev = line; continue; }
     parts.push({ text: lines.slice(from, i).join('\n') }, { msg: body });
     from = j + 1; i = j; prev = '';
   }
