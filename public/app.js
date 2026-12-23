@@ -1194,13 +1194,16 @@ function setFont(delta) {
 $('#prompt').addEventListener('submit', (e) => {
   e.preventDefault();
   const ta = $('#prompt-text');
-  const text = ta.value;
-  const imgs = attached.get(currentPane) || [];
+  const files = attached.get(currentPane) || [];
+  const imgs = files.filter((f) => !docExt(f));
+  // Los documentos van después del texto: si el mensaje es un comando (/algo), tiene que seguir empezando por él.
+  const docs = files.filter(docExt).map(docLine);
+  const text = [ta.value, ...docs].filter(Boolean).join('\n');
   if (!text.trim() && !imgs.length) { sendInput('\r'); return; }
   // /skills abre en la terminal un menú que el chat no muestra: aquí se lista con una hoja propia.
   if (text.trim() === '/skills' && !imgs.length) { ta.value = ''; ta.style.height = ''; drafts.delete(currentPane); openSkills(); return; }
   if (focused?.ws?.readyState !== 1) { flash('Sin conexión: no se envió'); return; }
-  sendText(text, imgs);
+  sendText(ta.value, imgs, docs);
   ta.value = ''; ta.style.height = '';
   drafts.delete(currentPane);
   attached.delete(currentPane); renderAttached();
@@ -1236,7 +1239,7 @@ const HELP_KEYS = [
   ['font+', 'Letra más grande', 'Agranda el texto de la terminal (se recuerda).'],
 ];
 const HELP_BUTTONS = [
-  ['#btn-image', 'Adjuntar imagen', 'Sube una foto a la laptop para que Claude la vea. En Chat queda como miniatura sobre el cuadro de texto hasta que envías; en Terminal se pega enseguida. En computadora también puedes pegar una imagen con Ctrl+V.'],
+  ['#btn-image', 'Adjuntar imagen o documento', 'Sube una foto, un PDF, un Word (.docx) o un Excel (.xlsx, .xls) a la laptop para que Claude lo vea. En Chat queda como miniatura sobre el cuadro de texto hasta que envías; en Terminal se pega enseguida. En computadora también puedes pegar una imagen con Ctrl+V.'],
   ['#btn-snippets', 'Comandos guardados', 'Guarda comandos frecuentes; tocarlo lo inserta y ▶ lo envía directo.'],
   ['#prompt .send', 'Enviar', 'Manda lo escrito y pulsa Enter. Con el cuadro vacío envía solo Enter. En computadora: Enter envía y Mayús+Enter hace un salto de línea.'],
   ['#btn-end', 'Terminar sesión', 'Sale de Claude con /exit. Queda la terminal con el comando para retomar la conversación (--resume). Solo aparece mientras Claude está abierto.'],
@@ -1327,8 +1330,10 @@ function editSnippet(x) {
   $('#btn-snippet-cancel').classList.toggle('hidden', !x?.id);
 }
 
-function sendText(text, images) {
-  focused?.sendPrompt(text.includes('\n') ? `\x1b[200~${text}\x1b[201~` : text, images);
+// Cada documento se pega aparte: pegado junto con lo escrito, Claude tomaría tu mensaje como texto copiado de otro lado.
+function sendText(text, images, docs = []) {
+  const paste = (t) => `\x1b[200~${t}\x1b[201~`;
+  focused?.sendPrompt((text.includes('\n') ? paste(text) : text) + docs.map((d, i) => paste(`${text || i ? '\n' : ''}${d}`)).join(''), images);
 }
 
 // Skills de la sesión: tocar una escribe /nombre en el cuadro de texto.
@@ -1408,7 +1413,7 @@ $('#snippet-form').addEventListener('submit', async (e) => {
   } catch (err) { showError(err.message); }
 });
 
-// Imagen: se sube a la laptop. En Terminal su ruta se pega enseguida en Claude, que la adjunta como [Image #N]; en Chat
+// Imagen o documento (PDF, Word, Excel): se sube a la laptop. En Terminal su ruta se pega enseguida en Claude, que la adjunta como [Image #N]; en Chat
 // queda como miniatura sobre el cuadro de texto (por sesión, se puede quitar) y se manda con el mensaje.
 const attached = new Map();   // panel → rutas
 // Borrador del cuadro de texto por panel: al cambiar de sesión no se arrastra lo escrito a otra.
@@ -1422,14 +1427,14 @@ function swapDraft(next) {
 function renderAttached() {
   const list = attached.get(currentPane) || [];
   $('#attached').classList.toggle('hidden', !list.length);
-  $('#attached').innerHTML = list.map((f) => `<span class="att">${thumb(f)}<button type="button" class="att-x" data-f="${esc(f)}" title="Quitar" aria-label="Quitar imagen">${svg(ICON.x)}</button></span>`).join('');
+  $('#attached').innerHTML = list.map((f) => `<span class="att">${docExt(f) ? `<span class="thumbs">${fileCard(f)}</span>` : thumb(f)}<button type="button" class="att-x" data-f="${esc(f)}" title="Quitar" aria-label="Quitar archivo">${svg(ICON.x)}</button></span>`).join('');
 }
 $('#attached').addEventListener('click', (e) => {
   const list = attached.get(currentPane) || [];
   const x = e.target.closest('.att-x');
   if (x) { attached.set(currentPane, list.filter((f) => f !== x.dataset.f)); renderAttached(); return; }
   const img = e.target.closest('.img-link');
-  if (img) openImage(img.dataset.img, list);
+  if (img) openImage(img.dataset.img, list.filter((f) => !docExt(f)));
 });
 // Las fotos grandes se achican antes (menos datos y Claude no necesita más de ~2000 px).
 const MAX_SIDE = 2000;
@@ -1447,31 +1452,35 @@ async function shrink(file) {
 const IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp'];
 
 $('#btn-image').addEventListener('click', () => $('#image-file').click());
-async function uploadImage(file) {
+async function uploadFile(file) {
   const btn = $('#btn-image'), pane = currentPane, tile = focused;
   const toChat = sessionView === 'chat';
   btn.disabled = true; btn.classList.add('busy');
   try {
-    const blob = await shrink(file);
-    const { path } = await api('/api/upload', { method: 'POST', body: blob, headers: { 'content-type': blob.type } });
-    if (toChat) { attached.set(pane, [...(attached.get(pane) || []), path]); renderAttached(); $('#prompt-text').focus(); } else tile?.send(`\x1b[200~${path} \x1b[201~`);
+    // Algunos gestores de archivos del celular no dicen el tipo: se mira también el nombre.
+    const type = DOC_TYPES[docExt(file.name || '')] || (Object.values(DOC_TYPES).includes(file.type) ? file.type : null);
+    const blob = type ? file : await shrink(file);
+    const { path, md } = await api('/api/upload', { method: 'POST', body: blob, headers: type ? { 'content-type': type, 'x-file-name': encodeURIComponent(file.name || '') } : { 'content-type': blob.type } });
+    if (md) docMd.set(path, md);
+    if (type && !md && docExt(path) !== 'pdf') flash('No se pudo pasar a Markdown: va solo el original');
+    if (toChat) { attached.set(pane, [...(attached.get(pane) || []), path]); renderAttached(); $('#prompt-text').focus(); } else tile?.send(`\x1b[200~${type ? docLine(path) : path} \x1b[201~`);
   } catch (err) {
-    showError(err.message, 'No se pudo subir la imagen');
+    showError(err.message, 'No se pudo subir el archivo');
   } finally { btn.disabled = false; btn.classList.remove('busy'); }
 }
 $('#image-file').addEventListener('change', (e) => {
   const file = e.target.files[0];
   e.target.value = '';
-  if (file) uploadImage(file);
+  if (file) uploadFile(file);
 });
-// Pegar una imagen (Ctrl+V) en la terminal o en el cuadro de texto hace lo mismo que el botón de adjuntar.
+// Pegar una imagen o un documento (Ctrl+V) en la terminal o en el cuadro de texto hace lo mismo que el botón de adjuntar.
 // Se captura antes que xterm; si el portapapeles solo trae texto, el pegado sigue su curso normal.
 window.addEventListener('paste', (e) => {
   if ($('#term-view').classList.contains('hidden') || !tiles.length || document.querySelector('dialog[open]')) return;
-  const file = [...(e.clipboardData?.items || [])].find((it) => it.kind === 'file' && it.type.startsWith('image/'))?.getAsFile();
+  const file = [...(e.clipboardData?.items || [])].find((it) => it.kind === 'file' && (it.type.startsWith('image/') || Object.values(DOC_TYPES).includes(it.type)))?.getAsFile();
   if (!file) return;
   e.preventDefault(); e.stopPropagation();
-  uploadImage(file);
+  uploadFile(file);
 }, true);
 
 // Historial completo del panel como chat (más cómodo para leer en el celular que la terminal).
@@ -1750,13 +1759,41 @@ const dayName = (d) => {
 
 const thumb = (f) => `<button type="button" class="thumb img-link" data-img="${esc(f)}" title="${esc(f)}"><img loading="lazy" alt="${esc(f.split('/').pop())}" src="/api/image?path=${encodeURIComponent(f)}"></button>`;
 
+// Lo subido desde aquí lleva delante «fecha-azar-»: no se muestra.
+const fileName = (f) => f.split('/').pop().replace(/^\d{13}-[a-z0-9]{1,6}-(?=.*\.(?:pdf|docx|xlsx?)$)/, '');
+const fileUrl = (f) => `/api/panes/${encodeURIComponent(currentPane)}/file?path=${encodeURIComponent(f)}`;
+const fileCard = (f) => {
+  const name = fileName(f), ext = (name.match(/\.(\w{1,5})$/)?.[1] || '').toLowerCase();
+  const doc = /^(md|markdown)$/.test(ext) ? ` class="file doc-link" data-doc="${esc(f)}"` : ' class="file"';
+  return `<a${doc} href="${esc(fileUrl(f))}" target="_blank" rel="noopener" title="${esc(f)}" data-ext="${esc(ext)}">`
+    + `<span class="file-ic">${icon('file')}${ext ? `<b>${esc(ext.toUpperCase())}</b>` : ''}</span><span class="file-nm">${esc(name)}</span></a>`;
+};
+// Documentos adjuntos: Claude no los cambia por una etiqueta como a las imágenes, así que van en el texto, uno por línea.
+// Word y Excel llevan además la ruta de su copia en Markdown, que es la que Claude puede leer.
+const DOC_TYPES = {
+  pdf: 'application/pdf',
+  docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  xls: 'application/vnd.ms-excel',
+};
+const DOC_NAME = { pdf: 'PDF', docx: 'Word', xlsx: 'Excel', xls: 'Excel' };
+const DOC_LINE = /(?:^|\s)(?:PDF|Word|Excel) adjunto: (\/\S*\/claude-remote-uploads\/[\w.-]+\.(?:pdf|docx|xlsx?))(?: \(en Markdown: \S+\.md\))?(?=\s|$)/g;
+const docExt = (f) => f.match(/\.(pdf|docx|xlsx?)$/i)?.[1].toLowerCase();
+const docMd = new Map();   // ruta del documento → su copia en Markdown
+const docLine = (f) => `${DOC_NAME[docExt(f)]} adjunto: ${f}${docMd.get(f) ? ` (en Markdown: ${docMd.get(f)})` : ''}`;
+function userBubble(text, images = []) {
+  const docs = Array.from(text.matchAll(DOC_LINE), (x) => x[1]);
+  const items = images.map(thumb).join('') + docs.map(fileCard).join('');
+  return `<div class="bubble">${bubbleHtml(docs.length ? text.replace(DOC_LINE, '').trim() : text)}${items ? `<div class="thumbs">${items}</div>` : ''}</div>`;
+}
+
 function renderMsg(m, prevDay) {
   const d = m.ts ? new Date(m.ts) : null;
   const day = d && !isNaN(d) ? d.toDateString() : prevDay;
   const sep = day && day !== prevDay ? `<div class="day"><span>${esc(dayName(d))}</span></div>` : '';
   const time = d && !isNaN(d) ? `<time>${hhmm(d)}</time>` : '';
   const who = (nm) => `<span class="who">${nm === 'tú' ? `${time}<span class="nm">tú</span>` : `<span class="nm">${nm}</span>${time}`}</span>`;
-  if (m.role === 'user') return [`${sep}<div class="msg user${m.queued ? ' queued' : ''}">${who('tú')}<div class="bubble">${bubbleHtml(m.text)}${m.images?.length ? `<div class="thumbs">${m.images.map(thumb).join('')}</div>` : ''}</div></div>`, day];
+  if (m.role === 'user') return [`${sep}<div class="msg user${m.queued ? ' queued' : ''}">${who('tú')}${userBubble(m.text, m.images)}</div>`, day];
   if (m.role === 'peer') {
     const nm = m.dir === 'out' ? `claude → ${esc(m.name)}` : `${esc(m.name)} → claude`;
     return [`${sep}<div class="msg peer ${m.dir === 'out' ? 'out' : 'in'}">${who(nm)}<div class="body prose">${md(m.text)}</div></div>`, day];
@@ -1768,13 +1805,6 @@ function renderMsg(m, prevDay) {
   }
   if (m.role === 'files') {
     const isImg = (f) => /\.(png|jpe?g|gif|webp)$/i.test(f);
-    const fileUrl = (f) => `/api/panes/${encodeURIComponent(currentPane)}/file?path=${encodeURIComponent(f)}`;
-    const fileCard = (f) => {
-      const name = f.split('/').pop(), ext = (name.match(/\.(\w{1,5})$/)?.[1] || '').toLowerCase();
-      const doc = /^(md|markdown)$/.test(ext) ? ` class="file doc-link" data-doc="${esc(f)}"` : ' class="file"';
-      return `<a${doc} href="${esc(fileUrl(f))}" target="_blank" rel="noopener" title="${esc(f)}" data-ext="${esc(ext)}">`
-        + `<span class="file-ic">${icon('file')}${ext ? `<b>${esc(ext.toUpperCase())}</b>` : ''}</span><span class="file-nm">${esc(name)}</span></a>`;
-    };
     const items = m.files.map((f) => (isImg(f) ? thumb(f) : fileCard(f))).join('');
     const cap = m.caption || (m.seen ? 'Capturas que revisó' : '');
     return [`${sep}<div class="msg claude">${who('claude')}<div class="body">${cap ? `<div class="prose"><p>${esc(cap)}</p></div>` : ''}<div class="thumbs">${items}</div></div></div>`, day];
@@ -2066,7 +2096,7 @@ function showSent() {
   const ttl = (x) => (busy && !x.text.startsWith('/') ? 30 * 60000 : 60000);
   sentPending = sentPending.filter((x) => !arrived(x) && Date.now() - x.at < ttl(x));
   const follow = Date.now() - lastSentAt < 6000 || chat.scrollHeight - chat.scrollTop - chat.clientHeight < 160;
-  const html = sentPending.map((x) => `<div class="mi sent"><div class="msg user"><span class="who"><time>${hhmm(new Date(x.at))}</time><span class="nm">tú</span></span><div class="bubble">${bubbleHtml(x.text)}${x.images?.length ? `<div class="thumbs">${x.images.map(thumb).join('')}</div>` : ''}</div></div></div>`).join('');
+  const html = sentPending.map((x) => `<div class="mi sent"><div class="msg user"><span class="who"><time>${hhmm(new Date(x.at))}</time><span class="nm">tú</span></span>${userBubble(x.text, x.images)}</div></div>`).join('');
   if (html) {
     const perm = chat.querySelector('#perm');
     if (perm) perm.insertAdjacentHTML('beforebegin', html); else chat.insertAdjacentHTML('beforeend', html);

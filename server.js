@@ -135,13 +135,48 @@ function listDirs(dir) {
 }
 const isDir = (f) => { try { return fs.statSync(f).isDirectory(); } catch { return false; } };
 
-// Imágenes subidas desde el celular: se guardan en /tmp y Claude las lee por su ruta.
+// Imágenes, PDF, Word y Excel subidos desde el celular: se guardan en /tmp y Claude los lee por su ruta.
 const UPLOAD_DIR = path.join(os.tmpdir(), 'claude-remote-uploads');
 const IMAGE_EXT = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/gif': 'gif', 'image/webp': 'webp' };
+const DOC_TYPES = {
+  'application/pdf': 'pdf',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document': 'docx',
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': 'xlsx',
+  'application/vnd.ms-excel': 'xls',
+};
+const isUpload = (f) => typeof f === 'string' && path.dirname(f) === UPLOAD_DIR && /^[\w.-]+$/.test(path.basename(f));
 
-function saveImage(req, limit = 20 * 1024 * 1024) {
-  const ext = IMAGE_EXT[(req.headers['content-type'] || '').split(';')[0]];
-  if (!ext) return Promise.reject(Object.assign(new Error('formato no soportado (png, jpg, gif, webp)'), { status: 415 }));
+// Los documentos conservan su nombre (cabecera x-file-name), reducido a ASCII sin espacios: así Claude sabe qué son y la ruta no se corta.
+function uploadName(raw) {
+  let s = String(raw || '');
+  try { s = decodeURIComponent(s); } catch { /* sin codificar */ }
+  return s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\.(pdf|docx|xlsx?)$/i, '').replace(/[^\w.-]+/g, '_').replace(/^[_.-]+|[_.-]+$/g, '').slice(0, 80) || 'documento';
+}
+
+// Claude no abre Word ni Excel: markitdown (opcional, `uv tool install 'markitdown[docx,xlsx,xls]'`) los pasa a Markdown
+// al lado del original. Si falta o falla se manda solo el original.
+const toMarkdown = (file) => new Promise((resolve) => {
+  const md = `${file}.md`;
+  execFile('markitdown', [file, '-o', md], { timeout: 60000 }, (err) => {
+    let ok = false;
+    try { ok = !err && fs.statSync(md).size > 0; } catch { /* no lo creó */ }
+    if (ok) return resolve(md);
+    console.warn(`markitdown: ${err?.code === 'ENOENT' ? 'no está instalado' : `no convirtió ${path.extname(file)}`}`);
+    fs.rm(md, { force: true }, () => resolve(null));
+  });
+});
+
+async function upload(req) {
+  const file = await saveUpload(req);
+  return { path: file, ...(/\.(docx|xlsx?)$/.test(file) ? { md: await toMarkdown(file) } : {}) };
+}
+
+function saveUpload(req) {
+  const type = (req.headers['content-type'] || '').split(';')[0];
+  const doc = DOC_TYPES[type];
+  const ext = doc || IMAGE_EXT[type];
+  const limit = (doc ? 32 : 20) * 1024 * 1024;
+  if (!ext) return Promise.reject(Object.assign(new Error('formato no soportado (png, jpg, gif, webp, pdf, docx, xlsx, xls)'), { status: 415 }));
   fs.mkdirSync(UPLOAD_DIR, { recursive: true, mode: 0o700 });
   // Borra las de más de un día.
   for (const f of fs.readdirSync(UPLOAD_DIR)) {
@@ -150,10 +185,10 @@ function saveImage(req, limit = 20 * 1024 * 1024) {
   }
   return new Promise((resolve, reject) => {
     let size = 0; const chunks = [];
-    req.on('data', (c) => { size += c.length; if (size > limit) { reject(Object.assign(new Error('imagen muy grande'), { status: 413 })); req.destroy(); } else chunks.push(c); });
+    req.on('data', (c) => { size += c.length; if (size > limit) { reject(Object.assign(new Error(`archivo muy grande (máximo ${limit / 1024 / 1024} MB)`), { status: 413 })); req.destroy(); } else chunks.push(c); });
     req.on('end', () => {
-      if (!size) return reject(Object.assign(new Error('imagen vacía'), { status: 400 }));
-      const file = path.join(UPLOAD_DIR, `${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${ext}`);
+      if (!size) return reject(Object.assign(new Error('archivo vacío'), { status: 400 }));
+      const file = path.join(UPLOAD_DIR, `${Date.now()}-${Math.random().toString(36).slice(2, 8)}${doc ? `-${uploadName(req.headers['x-file-name'])}` : ''}.${ext}`);
       fs.writeFile(file, Buffer.concat(chunks), { mode: 0o600 }, (err) => (err ? reject(err) : resolve(file)));
     });
     req.on('error', reject);
@@ -177,11 +212,11 @@ function serveImage(res, raw) {
 }
 
 // Archivos que Claude te mandó con SendUserFile (PDF, etc.). Solo los que figuran en la transcripción
-// de ese panel: no sirve cualquier ruta de la laptop. Los PDF se abren en el navegador; el resto se descarga.
+// de ese panel, o los que subiste tú: no sirve cualquier ruta de la laptop. Los PDF se abren en el navegador; el resto se descarga.
 const FILE_MIME = { '.pdf': 'application/pdf', ...IMAGE_MIME };
 
 function serveSentFile(res, list, raw) {
-  const sent = (list || []).some((m) => m.role === 'files' && !m.seen && m.files.includes(raw));
+  const sent = isUpload(raw) || (list || []).some((m) => m.role === 'files' && !m.seen && m.files.includes(raw));
   if (!sent) return send(res, 404, { error: 'archivo no enviado en esta sesión' });
   const p = String(raw).replace(/^~(?=\/)/, os.homedir());
   if (!path.isAbsolute(p)) return send(res, 400, { error: 'ruta inválida' });
@@ -457,7 +492,7 @@ async function route(req, res) {
     return send(res, 200, skills.list(transcript.configDir(pid), cwd));
   }
 
-  if (p === '/api/upload' && req.method === 'POST') return send(res, 201, { path: await saveImage(req) });
+  if (p === '/api/upload' && req.method === 'POST') return send(res, 201, await upload(req));
   if (p === '/api/image' && req.method === 'GET') return serveImage(res, url.searchParams.get('path'));
 
   // Comandos guardados para insertar en el cuadro de texto.
@@ -556,7 +591,7 @@ function attach(ws, pane, params) {
     if (m.t === 'i' && typeof m.d === 'string') term.write(m.d);
     else if (m.t === 'p' && typeof m.d === 'string') {
       // Solo rutas de /api/upload.
-      const images = Array.isArray(m.img) ? m.img.filter((f) => typeof f === 'string' && path.dirname(f) === UPLOAD_DIR && /^[\w.-]+$/.test(path.basename(f))).slice(0, 10) : [];
+      const images = Array.isArray(m.img) ? m.img.filter(isUpload).slice(0, 10) : [];
       sendPrompt(pane, write, m.d, images);
     }
     else if (m.t === 'v') {
